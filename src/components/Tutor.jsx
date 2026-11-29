@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { baseSystem, callClaude } from '../lib/ai.js';
+import { useIDB } from '../lib/storage.js';
 import { recognitionSupported, speak, useRecognition } from '../lib/speech.js';
 
 const STARTERS = [
@@ -10,7 +11,7 @@ const STARTERS = [
 ];
 
 export default function Tutor({ settings, book, active }) {
-  const [msgs, setMsgs] = useState([]);
+  const [msgs, setMsgs] = useIDB('tutor-chat', []); // suhbat saqlanadi
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -52,6 +53,8 @@ You are now a friendly conversation partner and tutor.
       if (autoSpeak) speak(reply.split('✏️')[0].slice(0, 600));
     } catch (e) {
       setError(e.message);
+      setMsgs(msgs); // javob kelmadi: xabar yo'qolmasin
+      setInput(content);
     } finally {
       setBusy(false);
     }

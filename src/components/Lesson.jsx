@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { generateSection } from '../lib/ai.js';
 import {
   GrammarSection, ListeningSection, ReadingSection, SpeakingSection, VocabSection, WritingSection,
@@ -16,8 +16,17 @@ const TABS = [
 export default function Lesson(props) {
   const { books, book, active, setActive, cache, setCache, done, setDone, settings, cards, addCards, go } = props;
   const [tab, setTab] = useState('reading');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [busy, setBusy] = useState({}); // cacheKey -> boshlangan vaqt
+  const [errors, setErrors] = useState({}); // cacheKey -> xato matni
+  const [now, setNow] = useState(Date.now());
+
+  // sekundomer (faqat yaratish davom etayotganda)
+  const anyBusy = Object.keys(busy).length > 0;
+  useEffect(() => {
+    if (!anyBusy) return undefined;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [anyBusy]);
 
   if (!books.length) {
     return (
@@ -35,22 +44,37 @@ export default function Lesson(props) {
   const key = (section) => `${current.id}:${partIdx}:${section}`;
   const data = cache[key(tab)];
   const isDone = !!done[`${current.id}:${partIdx}`];
+  const missing = TABS.filter((t) => !cache[key(t.id)] && !busy[key(t.id)]);
 
-  const generate = async () => {
-    setLoading(true);
-    setError('');
+  /** Bitta bo'limni yaratadi. Bir nechtasi bir vaqtda ishlashi mumkin. */
+  const run = async (section) => {
+    const k = key(section);
+    const text = part.text;
+    setBusy((b) => (b[k] ? b : { ...b, [k]: Date.now() }));
+    setErrors((e) => {
+      const n = { ...e };
+      delete n[k];
+      return n;
+    });
     try {
-      const res = await generateSection(tab, part.text, settings.level);
-      setCache((prev) => ({ ...prev, [key(tab)]: res }));
+      const res = await generateSection(section, text, settings.level);
+      setCache((prev) => ({ ...prev, [k]: res }));
     } catch (e) {
-      setError(e.message);
+      setErrors((x) => ({ ...x, [k]: e.message }));
     } finally {
-      setLoading(false);
+      setBusy((b) => {
+        const n = { ...b };
+        delete n[k];
+        return n;
+      });
     }
   };
 
+  /** Hamma yetishmayotgan bo'limlarni parallel yaratadi: kutish vaqti = eng sekin bo'lim. */
+  const runAll = () => missing.forEach((t) => run(t.id));
+
   const regenerate = () => {
-    if (!confirm('Bu bo\'limni qaytadan yaratasizmi?')) return;
+    if (!confirm("Bu bo'limni qaytadan yaratasizmi?")) return;
     setCache((prev) => {
       const n = { ...prev };
       delete n[key(tab)];
@@ -58,12 +82,15 @@ export default function Lesson(props) {
     });
   };
 
-  const select = (bookId, p) => {
-    setActive({ bookId, part: p });
-    setError('');
-  };
+  const select = (bookId, p) => setActive({ bookId, part: p });
 
   const shared = { settings, cards, addCards, bookTitle: current.title };
+  const k = key(tab);
+  const loading = !!busy[k];
+  const error = errors[k];
+  const elapsed = loading ? Math.max(0, Math.round((now - busy[k]) / 1000)) : 0;
+  const tabLabel = TABS.find((t) => t.id === tab).label;
+  const busyCount = TABS.filter((t) => busy[key(t.id)]).length;
 
   return (
     <div>
@@ -94,26 +121,47 @@ export default function Lesson(props) {
         <div>
           <div className="tabs">
             {TABS.map((t) => (
-              <button key={t.id} className={`tab ${tab === t.id ? 'active' : ''}`} onClick={() => { setTab(t.id); setError(''); }}>
+              <button key={t.id} className={`tab ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}>
                 {t.label}
+                {busy[key(t.id)] ? ' ⏳' : cache[key(t.id)] ? ' ✓' : ''}
               </button>
             ))}
           </div>
 
-          {error && <div className="alert err">{error}</div>}
+          {missing.length > 1 && !busyCount && (
+            <div className="alert info row spread">
+              <span>⚡ Hamma {missing.length} ta bo'limni bir vaqtda yarating: har birini alohida kutish shart emas.</span>
+              <button className="btn sm primary" onClick={runAll}>⚡ Hammasini yaratish</button>
+            </div>
+          )}
+          {busyCount > 0 && (
+            <div className="alert info">
+              ⏳ {busyCount} ta bo'lim yaratilmoqda. Tayyor bo'lganlari ✓ belgisi bilan chiqadi, kutayotganda boshqa bo'limni ochishingiz mumkin.
+            </div>
+          )}
+
+          {error && (
+            <div className="alert err">
+              {error}{' '}
+              <button className="btn sm" onClick={() => run(tab)}>Qayta urinish</button>
+            </div>
+          )}
 
           {loading ? (
             <div className="card loading-box">
               <div className="spinner" />
-              <div>AI «{TABS.find((t) => t.id === tab).label}» bo'limini tayyorlamoqda…</div>
-              <div className="small">Bu 10–30 soniya olishi mumkin</div>
+              <div>AI «{tabLabel}» bo'limini tayyorlamoqda…</div>
+              <div className="small">{elapsed} soniya o'tdi{elapsed > 25 ? ' · sekin provayder bo\'lsa, ilova o\'zi keyingisiga o\'tadi' : ''}</div>
             </div>
           ) : !data ? (
             <div className="card empty">
               <div className="big">✨</div>
               <h2>Bu bo'lim hali yaratilmagan</h2>
-              <p>AI shu darsning matni asosida {TABS.find((t) => t.id === tab).label.slice(2)} mashqlarini tuzadi.</p>
-              <button className="btn primary" onClick={generate}>✨ Yaratish</button>
+              <p>AI shu darsning matni asosida {tabLabel.slice(2)} mashqlarini tuzadi.</p>
+              <div className="row" style={{ justifyContent: 'center' }}>
+                <button className="btn primary" onClick={() => run(tab)}>✨ Yaratish</button>
+                {missing.length > 1 && <button className="btn" onClick={runAll}>⚡ Hammasini yaratish</button>}
+              </div>
             </div>
           ) : (
             <>
@@ -130,8 +178,8 @@ export default function Lesson(props) {
                     className={`btn ${isDone ? '' : 'good'}`}
                     onClick={() => setDone((d) => {
                       const n = { ...d };
-                      const k = `${current.id}:${partIdx}`;
-                      if (n[k]) delete n[k]; else n[k] = true;
+                      const dk = `${current.id}:${partIdx}`;
+                      if (n[dk]) delete n[dk]; else n[dk] = true;
                       return n;
                     })}
                   >

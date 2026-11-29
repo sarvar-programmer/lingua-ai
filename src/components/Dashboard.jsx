@@ -3,7 +3,7 @@ export default function Dashboard({ settings, books, cards, done, dueCount, go, 
   const doneCount = Object.keys(done).length;
   const mastered = cards.filter((c) => c.box >= 4).length;
   const lastBook = books.find((b) => b.id === active.bookId) || books[0];
-  const hasKey = !!settings.apiKey;
+  const hasKey = (settings.providers || []).some((p) => p.enabled && p.apiKey);
 
   return (
     <div className="stack">
@@ -33,7 +33,7 @@ export default function Dashboard({ settings, books, cards, done, dueCount, go, 
 
       {!hasKey && (
         <div className="alert info" style={{ marginTop: 16 }}>
-          Boshlashdan oldin <b>Sozlamalar</b> bo'limida Claude API kalitini kiriting.{' '}
+          Boshlashdan oldin <b>Sozlamalar</b> bo'limida AI provayder (API kalit) qo'shing.{' '}
           <button className="btn sm" onClick={() => go('settings')}>
             Sozlamalarga o'tish
           </button>

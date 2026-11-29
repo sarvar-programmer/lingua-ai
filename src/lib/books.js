@@ -12,7 +12,7 @@ async function ocrPdf(pdf, onProgress, signal) {
   const started = Date.now();
 
   try {
-    onProgress?.("OCR tayyorlanmoqda (til ma'lumotlari yuklanmoqda)…");
+    onProgress?.('OCR tayyorlanmoqda (til ma\'lumotlari yuklanmoqda)…');
     for (let w = 0; w < nWorkers; w++) scheduler.addWorker(await createWorker('eng'));
 
     for (let i = 1; i <= total; i++) {
@@ -53,6 +53,7 @@ async function ocrPdf(pdf, onProgress, signal) {
 
 async function readPdf(file, onProgress, signal) {
   const pdfjs = await import('pdfjs-dist');
+  // Worker fayli public/ papkasidan yuklanadi (npm install avtomatik nusxalaydi)
   pdfjs.GlobalWorkerOptions.workerSrc = `${import.meta.env.BASE_URL}pdf.worker.min.mjs`;
   const data = new Uint8Array(await file.arrayBuffer());
   const pdf = await pdfjs.getDocument({ data }).promise;

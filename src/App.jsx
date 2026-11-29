@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { DEFAULT_SETTINGS } from './lib/ai.js';
+import { useEffect, useMemo, useState } from 'react';
+import { DEFAULT_SETTINGS, migrateSettings, onAIEvent, KIND_LABEL } from './lib/providers.js';
 import { useIDB, useLocalStorage } from './lib/storage.js';
 import Dashboard from './components/Dashboard.jsx';
 import Library from './components/Library.jsx';
@@ -20,6 +20,26 @@ const NAV = [
 export default function App() {
   const [page, setPage] = useState('home');
   const [settings, setSettings] = useLocalStorage('lingua-settings', DEFAULT_SETTINGS);
+  const [toast, setToast] = useState(null);
+
+  // eski (bitta kalitli) sozlamalarni yangi formatga o'tkazish
+  useEffect(() => {
+    if (!settings.providers?.length && settings.apiKey) setSettings(migrateSettings(settings));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // provayder almashganda xabar ko'rsatish
+  useEffect(() => {
+    let timer;
+    const off = onAIEvent((e) => {
+      if (e.type !== 'switch') return;
+      setToast(e);
+      clearTimeout(timer);
+      timer = setTimeout(() => setToast(null), 9000);
+    });
+    return () => { off(); clearTimeout(timer); };
+  }, []);
+
   const [books, setBooks, booksReady] = useIDB('books', []);
   const [cache, setCache] = useIDB('lesson-cache', {}); // `${bookId}:${part}:${section}` -> JSON
   const [done, setDone] = useIDB('lesson-done', {}); // `${bookId}:${part}` -> true
@@ -41,7 +61,7 @@ export default function App() {
     });
   };
 
-  const common = { settings, books, setBooks, cache, setCache, done, setDone, cards, setCards, addCards, active, setActive, book };
+const common = { settings, setSettings, books, setBooks, cache, setCache, done, setDone, cards, setCards, addCards, active, setActive, book };
 
   return (
     <div className="app">
@@ -84,6 +104,13 @@ export default function App() {
           </>
         )}
       </main>
+
+      {toast && (
+        <div className="toast" onClick={() => setToast(null)}>
+          <b>🔄 {toast.from}</b> — {KIND_LABEL[toast.reason] || 'xato'}.<br />
+          <b>{toast.to}</b> ga o'tildi, dars davom etmoqda.
+        </div>
+      )}
     </div>
   );
 }

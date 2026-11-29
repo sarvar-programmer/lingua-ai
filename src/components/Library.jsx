@@ -57,15 +57,12 @@ export default function Library({ books, setBooks, done, cache, setCache, setDon
         onDrop={(e) => { e.preventDefault(); setDrag(false); handleFiles([...e.dataTransfer.files]); }}
       >
         <input ref={input} type="file" accept=".txt,.md,.pdf" multiple hidden onChange={(e) => handleFiles([...e.target.files])} />
-          {busy ? (
-          <>
-            <span className="spinner" />
-            <p className="muted">{status || "Kitob o'qilmoqda…"}</p>
+        {busy ? (
+          <><span className="spinner" /> <p className="muted">{status || "Kitob o'qilmoqda…"}</p>
             <p className="muted small">Skaner qilingan PDF bo'lsa, bu bir necha daqiqa olishi mumkin. Sahifani yopmang.</p>
             <button className="btn sm" onClick={(e) => { e.stopPropagation(); signal.current.cancelled = true; }}>
               ⏹ To'xtatish (o'qilgan qismini saqlash)
-            </button>
-          </>
+            </button></>
         ) : (
           <>
             <div className="big">📖</div>
