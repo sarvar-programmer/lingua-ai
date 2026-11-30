@@ -273,7 +273,7 @@ export async function listModels(p) {
 /** Sozlamalardagi «Tekshirish» tugmasi uchun: muvaffaqiyatli bo'lsa dam olishni bekor qiladi. */
 export async function testProvider(p) {
   const t0 = Date.now();
-  await callOne(p, { system: 'Reply with OK.', messages: [{ role: 'user', content: 'ping' }], max_tokens: 64, timeoutMs: 30000 });
+  await callOne(p, { system: 'Reply with OK.', messages: [{ role: 'user', content: 'ping' }], max_tokens: 64, timeoutMs: Math.max(30, Number(getSettings().timeoutSec) || 45) * 1000 });
   clearCooldown(p.id);
   return Date.now() - t0; // millisekund
 }
