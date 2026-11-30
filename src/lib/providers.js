@@ -152,9 +152,17 @@ async function post(url, headers, body, timeoutMs = 45000) {
       /* ignore */
     }
     const [kind, ms] = classify(res.status, msg, res);
-    throw new AIError(`(${res.status}) ${msg}`, kind, ms);
+    const hint = kind === 'config' && /model/i.test(msg) ? " → Model nomi noto'g'ri. «📋 Ro'yxat» tugmasi bilan to'g'ri nomni tanlang." : '';
+    throw new AIError(`(${res.status}) ${msg}${hint}`, kind, ms);
   }
   return res.json();
+}
+
+/** Base URL'ni tozalaydi: curl bo'laklari (-s \\), bo'sh joylar, /chat/completions, oxiridagi / olib tashlanadi. */
+export function cleanBase(u = '') {
+  let x = String(u).trim().split(/\s+/)[0] || '';
+  x = x.replace(/\/chat\/completions\/?$/, '').replace(/\/models\/?$/, '').replace(/\/+$/, '');
+  return x;
 }
 
 /** Bitta aniq provayder orqali so'rov yuboradi. */
@@ -174,22 +182,33 @@ export async function callOne(p, { system, messages, max_tokens = 4000, timeoutM
   }
 
   if (type === 'gemini') {
-    const data = await send(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      { 'x-goog-api-key': apiKey },
-      {
-        systemInstruction: { parts: [{ text: system }] },
-        contents: messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
-        generationConfig: { maxOutputTokens: max_tokens },
-      }
-    );
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    const generationConfig = { maxOutputTokens: max_tokens };
+    // Gemini 3+ modellarida o'ylash darajasi standart "high" (juda sekin). Tez javob uchun "low".
+    const g3 = Number(/^gemini-(\d+)/.exec(model)?.[1]) >= 3;
+    if (g3) generationConfig.thinkingConfig = { thinkingLevel: 'low' };
+    const body = () => ({
+      systemInstruction: { parts: [{ text: system }] },
+      contents: messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
+      generationConfig: { ...generationConfig },
+    });
+    let data;
+    try {
+      data = await send(url, { 'x-goog-api-key': apiKey }, body());
+    } catch (e) {
+      // model thinkingLevel ni qabul qilmasa — usiz qayta yuboramiz
+      if (g3 && e.kind === 'config' && /think/i.test(e.message)) {
+        delete generationConfig.thinkingConfig;
+        data = await send(url, { 'x-goog-api-key': apiKey }, body());
+      } else throw e;
+    }
     const text = data.candidates?.[0]?.content?.parts?.map((x) => x.text || '').join('');
     if (!text) throw new AIError("Bo'sh javob", 'temp', 30e3);
     return text;
   }
 
   // OpenAI va OpenAI-mos API'lar (OpenRouter, Groq, DeepSeek, Together, Ollama va h.k.)
-  const base = (p.baseUrl || PROVIDERS[type]?.baseUrl || '').replace(/\/+$/, '');
+  const base = cleanBase(p.baseUrl || PROVIDERS[type]?.baseUrl || '');
   if (!base) throw new AIError('Base URL kiritilmagan', 'config', 5 * 60e3);
   const data = await send(
     `${base}/chat/completions`,
@@ -241,7 +260,7 @@ export async function listModels(p) {
       .filter((m) => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes('generateContent'))
       .map((m) => m.name.replace(/^models\//, ''));
   } else {
-    const base = (p.baseUrl || PROVIDERS[p.type]?.baseUrl || '').replace(/\/+$/, '');
+    const base = cleanBase(p.baseUrl || PROVIDERS[p.type]?.baseUrl || '');
     if (!base) throw new AIError('Base URL kiritilmagan', 'config', 0);
     const d = await getJSON(`${base}/models`, { authorization: `Bearer ${p.apiKey}` });
     ids = (d.data || d.models || []).map((m) => m.id || m.name).filter(Boolean);
@@ -254,7 +273,7 @@ export async function listModels(p) {
 /** Sozlamalardagi «Tekshirish» tugmasi uchun: muvaffaqiyatli bo'lsa dam olishni bekor qiladi. */
 export async function testProvider(p) {
   const t0 = Date.now();
-  await callOne(p, { system: 'Reply with OK.', messages: [{ role: 'user', content: 'ping' }], max_tokens: 16, timeoutMs: 20000 });
+  await callOne(p, { system: 'Reply with OK.', messages: [{ role: 'user', content: 'ping' }], max_tokens: 64, timeoutMs: 30000 });
   clearCooldown(p.id);
   return Date.now() - t0; // millisekund
 }

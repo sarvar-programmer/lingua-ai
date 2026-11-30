@@ -114,6 +114,21 @@ function ProviderCard({ p, index, total, update, remove, move }) {
           onChange={(e) => update(p.id, { fallbacks: e.target.value })}
           placeholder={p.type === 'gemini' ? 'masalan: gemini-3.8-flash-lite' : 'asosiy model band bo\'lsa, shular sinaladi'}
         />
+        {models && (
+          <select
+            style={{ marginTop: 8 }}
+            value=""
+            onChange={(e) => {
+              const v = e.target.value;
+              if (!v) return;
+              const cur = (p.fallbacks || '').split(',').map((x) => x.trim()).filter(Boolean);
+              if (!cur.includes(v)) update(p.id, { fallbacks: [...cur, v].join(', ') });
+            }}
+          >
+            <option value="">+ Ro'yxatdan zaxira model qo'shish…</option>
+            {models.filter((m) => m !== p.model).map((m) => <option key={m} value={m}>{m}</option>)}
+          </select>
+        )}
         <p className="muted small" style={{ marginTop: 6 }}>
           Asosiy model band (503) yoki limiti tugagan bo'lsa, shu kalit bilan shu modellar sinab ko'riladi. Ro'yxatdan nomini oling.
         </p>
