@@ -78,7 +78,7 @@ const ListenBtn = ({ text, rate, label = 'Eshitish' }) => (
 );
 
 /* ================= READING ================= */
-export function ReadingSection({ data, text, settings, addCards, bookTitle }) {
+export function ReadingSection({ data, text, settings, addCards, bookTitle, lesson }) {
   const [pop, setPop] = useState(null);
   const tokens = text.split(/(\s+)/);
 
@@ -136,7 +136,7 @@ export function ReadingSection({ data, text, settings, addCards, bookTitle }) {
                 className="btn sm primary"
                 style={{ marginTop: 10 }}
                 onClick={() => {
-                  addCards([newCard({ word: pop.word, uz: pop.uz, example: pop.example, example_uz: pop.example_uz }, bookTitle)]);
+                  addCards([newCard({ word: pop.word, uz: pop.uz, example: pop.example, example_uz: pop.example_uz }, bookTitle, lesson)]);
                   setPop(null);
                 }}
               >
@@ -181,21 +181,25 @@ export function ReadingSection({ data, text, settings, addCards, bookTitle }) {
 }
 
 /* ================= VOCABULARY ================= */
-export function VocabSection({ data, addCards, bookTitle, cards }) {
-  const have = new Set(cards.map((c) => c.id));
+export function VocabSection({ data, addCards, bookTitle, cards, lesson }) {
+  const byId = new Map(cards.map((c) => [c.id, c]));
+  const idOf = (w) => w.word.toLowerCase().trim();
+  const inLesson = (w) => !!byId.get(idOf(w))?.lessons?.includes(lesson?.key);
   const words = data.words || [];
-  const addAll = () => addCards(words.map((w) => newCard(w, bookTitle)));
-  const allAdded = words.every((w) => have.has(w.word.toLowerCase().trim()));
+  const addAll = () => addCards(words.map((w) => newCard(w, bookTitle, lesson)));
+  const allAdded = words.every(inLesson);
 
   return (
     <div className="stack">
       <div className="card row spread">
         <div>
-          <h2 style={{ margin: 0 }}>Darsning {words.length} ta asosiy so'zi</h2>
-          <p className="muted small" style={{ margin: 0 }}>Har bir so'zda mnemonika (esda qolarli assotsiatsiya) bor.</p>
+          <h2 style={{ margin: 0 }}>Darsning {words.length} ta yangi so'zi</h2>
+          <p className="muted small" style={{ margin: 0 }}>
+            Lug'atingizda yo'q so'zlar tanlandi. «Darsni tugatdim» bosilganda ular avtomatik «Lug'at» bo'limiga qo'shiladi.
+          </p>
         </div>
         <button className="btn primary" disabled={allAdded} onClick={addAll}>
-          {allAdded ? "✓ Hammasi qo'shilgan" : "+ Hammasini kartochkaga qo'shish"}
+          {allAdded ? "✓ Lug'atga qo'shilgan" : "+ Hammasini lug'atga qo'shish"}
         </button>
       </div>
       <div className="grid cols-2">
@@ -214,11 +218,11 @@ export function VocabSection({ data, addCards, bookTitle, cards }) {
             {w.family?.length > 0 && <div className="small muted">🌱 {w.family.join(' · ')}</div>}
             <button
               className="btn sm"
-              disabled={have.has(w.word.toLowerCase().trim())}
-              onClick={() => addCards([newCard(w, bookTitle)])}
+              disabled={inLesson(w)}
+              onClick={() => addCards([newCard(w, bookTitle, lesson)])}
               style={{ alignSelf: 'flex-start', marginTop: 4 }}
             >
-              {have.has(w.word.toLowerCase().trim()) ? '✓ Qo\'shilgan' : '+ Kartochka'}
+              {inLesson(w) ? "✓ Lug'atda" : "+ Lug'atga"}
             </button>
           </div>
         ))}
@@ -462,6 +466,158 @@ export function WritingSection({ data, settings }) {
           </label>
         ))}</div>
       )}
+    </div>
+  );
+}
+
+
+/* ================= USTOZ (darsni tushuntirish) ================= */
+export function sentenceWith(text, word) {
+  const sents = String(text || '').match(/[^.!?]+[.!?]*/g) || [];
+  const w = word.toLowerCase();
+  return (sents.find((x) => x.toLowerCase().includes(w)) || sents[0] || '').trim();
+}
+
+function Bubble({ children }) {
+  return (
+    <div className="teacher-bubble">
+      <div className="teacher-ava">👨‍🏫</div>
+      <div className="teacher-text">{children}</div>
+    </div>
+  );
+}
+
+export function TeacherSection({ data, lesson, bookTitle, cards, addCards, onFinish, isDone, go }) {
+  const segs = data.segments || [];
+  const total = segs.length + 2; // kirish + qismlar + xulosa
+  const [step, setStep] = useState(0);
+  const [showTr, setShowTr] = useState(false);
+  const [showAns, setShowAns] = useState(false);
+
+  const move = (n) => {
+    setStep(Math.max(0, Math.min(total - 1, n)));
+    setShowTr(false);
+    setShowAns(false);
+    stopSpeaking();
+    window.scrollTo?.({ top: 0, behavior: 'smooth' });
+  };
+  const idOf = (w) => w.word.toLowerCase().trim();
+  const inDict = (w) => cards.some((c) => c.id === idOf(w) && (c.lessons || []).includes(lesson.key));
+  const toCard = (w, seg) => newCard({ word: w.word, pos: w.pos, uz: w.uz, example: sentenceWith(seg.en, w.word) }, bookTitle, lesson);
+  const allWords = segs.flatMap((s) => (s.words || []).filter((w) => w.word && w.uz).map((w) => ({ w, s })));
+  const pending = allWords.filter(({ w }) => !inDict(w));
+  const pct = Math.round((step / (total - 1)) * 100);
+  const seg = step >= 1 && step <= segs.length ? segs[step - 1] : null;
+
+  return (
+    <div className="stack">
+      <div className="row" style={{ gap: 14 }}>
+        <span className="tag">Qadam {step + 1}/{total}</span>
+        <div className="progress" style={{ flex: 1 }}><i style={{ width: `${pct}%` }} /></div>
+      </div>
+
+      {step === 0 && (
+        <>
+          <Bubble><div style={{ whiteSpace: 'pre-wrap' }}>{data.intro_uz}</div></Bubble>
+          {data.goals?.length > 0 && (
+            <div className="card">
+              <h3>🎯 Bugun nimani o'rganamiz</h3>
+              <ul style={{ margin: 0 }}>{data.goals.map((g, i) => <li key={i}>{g}</li>)}</ul>
+            </div>
+          )}
+          <div className="row"><button className="btn primary" onClick={() => move(1)}>Darsni boshlaymiz →</button></div>
+        </>
+      )}
+
+      {seg && (
+        <>
+          <div className="card">
+            <div className="row spread" style={{ marginBottom: 10 }}>
+              <span className="tag teal">{step}-qism · {segs.length} tadan</span>
+              <div className="row">
+                <button className="btn sm" onClick={() => speak(seg.en, { rate: 0.9 })}>🔊 Ustoz o'qiydi</button>
+                <button className="btn sm" onClick={() => speak(seg.en, { rate: 0.65 })}>🐢 Sekin</button>
+              </div>
+            </div>
+            <div className="passage" style={{ maxHeight: 'none' }}>{seg.en}</div>
+            <div style={{ marginTop: 12 }}>
+              {showTr
+                ? <div className="alert info" style={{ margin: 0 }}><b>Tarjimasi:</b> {seg.uz}</div>
+                : <button className="btn sm" onClick={() => setShowTr(true)}>👁 Tarjimani ko'rsatish</button>}
+            </div>
+          </div>
+
+          <Bubble><div style={{ whiteSpace: 'pre-wrap' }}>{seg.explain_uz}</div></Bubble>
+
+          {seg.words?.length > 0 && (
+            <div className="card">
+              <h3>🆕 Yangi so'zlar</h3>
+              {seg.words.filter((w) => w.word).map((w, i) => (
+                <div key={i} className="row spread" style={{ padding: '8px 0', borderBottom: '1px dashed var(--border)' }}>
+                  <div>
+                    <b>{w.word}</b> {w.pos && <span className="tag">{w.pos}</span>} — {w.uz}
+                    {w.note && <div className="muted small">{w.note}</div>}
+                  </div>
+                  <div className="row">
+                    <button className="btn sm ghost" onClick={() => speak(w.word, { rate: 0.8 })}>🔊</button>
+                    <button className="btn sm" disabled={inDict(w)} onClick={() => addCards([toCard(w, seg)])}>
+                      {inDict(w) ? "✓ Lug'atda" : "+ Lug'atga"}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {seg.grammar_uz && (
+            <div className="alert info" style={{ margin: 0 }}><b>🧩 Grammatika:</b> {seg.grammar_uz}</div>
+          )}
+
+          {seg.check?.q && (
+            <div className="card">
+              <h3>❓ Tekshirib ko'ramiz</h3>
+              <p>{seg.check.q}</p>
+              {showAns
+                ? <div className="alert ok" style={{ margin: 0 }}>{seg.check.a}</div>
+                : <button className="btn sm" onClick={() => setShowAns(true)}>Javobni ko'rsatish</button>}
+            </div>
+          )}
+        </>
+      )}
+
+      {step === total - 1 && (
+        <>
+          <Bubble><div style={{ whiteSpace: 'pre-wrap' }}>{data.summary_uz}</div></Bubble>
+          {data.homework_uz?.length > 0 && (
+            <div className="card">
+              <h3>📝 Uy vazifasi</h3>
+              <ul style={{ margin: 0 }}>{data.homework_uz.map((h, i) => <li key={i}>{h}</li>)}</ul>
+            </div>
+          )}
+          <div className="card">
+            <h3>Darsni yakunlash</h3>
+            <p className="muted small">
+              Dars tugaganda shu darsning yangi so'zlari avtomatik «Lug'at» bo'limiga qo'shiladi.
+            </p>
+            <div className="row">
+              {pending.length > 0 && (
+                <button className="btn" onClick={() => addCards(pending.map(({ w, s }) => toCard(w, s)))}>
+                  + Ustoz so'zlarini ham qo'shish ({pending.length} ta)
+                </button>
+              )}
+              {isDone
+                ? <span className="tag teal">✓ Dars tugatilgan</span>
+                : <button className="btn good" onClick={onFinish}>✅ Darsni tugatdim</button>}
+              <button className="btn" onClick={() => go('vocab')}>🧠 Lug'atga o'tish</button>
+            </div>
+          </div>
+        </>
+      )}
+
+      <div className="row spread">
+        <button className="btn" disabled={step === 0} onClick={() => move(step - 1)}>← Oldingi</button>
+        {step < total - 1 && step > 0 && <button className="btn primary" onClick={() => move(step + 1)}>Keyingi →</button>}
+      </div>
     </div>
   );
 }

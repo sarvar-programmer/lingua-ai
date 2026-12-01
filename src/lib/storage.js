@@ -81,7 +81,7 @@ export function gradeCard(card, knew) {
   return { ...card, box, due: Date.now() + INTERVALS[box], reviews: (card.reviews || 0) + 1 };
 }
 
-export function newCard(w, source) {
+export function newCard(w, source, lesson) {
   return {
     id: w.word.toLowerCase().trim(),
     word: w.word,
@@ -94,6 +94,7 @@ export function newCard(w, source) {
     mnemonic: w.mnemonic || '',
     family: w.family || [],
     source: source || '',
+    lessons: lesson ? [lesson.key] : [], // qaysi darslarda uchragan
     box: 0,
     due: Date.now(),
     reviews: 0,

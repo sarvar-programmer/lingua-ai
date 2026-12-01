@@ -1,4 +1,5 @@
 import { callJSON } from './providers.js';
+import { splitSegments } from './lessons.js';
 export { PROVIDERS, DEFAULT_SETTINGS, getSettings, callClaude, callJSON } from './providers.js';
 
 export function baseSystem(level) {
@@ -15,9 +16,17 @@ Rules:
 const MCQ = `"questions": [{"q": "...", "options": ["A","B","C","D"], "answer": 0, "why": "short Uzbek explanation"}]`;
 
 export const SECTION_PROMPTS = {
-  vocab: (text) => `Excerpt from the book:\n"""${text}"""\n
-Pick the 8 most useful words/phrases from this excerpt for the learner's level (not too easy, not too rare). Keep every field SHORT.
+  vocab: (text, o = {}) => `Excerpt from the book:\n"""${text}"""\n
+Pick the 8 most useful words/phrases from this excerpt for the learner's level (not too easy, not too rare). Keep every field SHORT.${o.known?.length ? `
+The learner ALREADY KNOWS or has saved these words, so do NOT choose them (pick other new words instead): ${o.known.join(', ')}.` : ''}
 Return JSON: {"words":[{"word":"","pos":"noun/verb/...","ipa":"/.../","uz":"Uzbek translation","definition":"simple English definition","example":"sentence taken or adapted from excerpt","example_uz":"Uzbek translation of example","mnemonic":"one short memorable Uzbek keyword-method association (sound-alike Uzbek word + vivid image)","family":["max 3 related forms or collocations"]}]}`,
+
+  teacher: (text, o = {}) => `A book excerpt is split into numbered segments:
+${(o.segments || [text]).map((s, i) => `[${i + 1}] ${s}`).join('\n\n')}
+
+You are a warm, patient English teacher giving a lesson to an Uzbek learner, like in a real classroom. Explain every segment in order: what it says, the context, why the author phrases it that way, and how the key words work.
+Return JSON: {"intro_uz":"2-3 sentences: greet the learner, say what this lesson is about and what we will learn","goals":["2-3 short learning goals in Uzbek"],"segments":[{"n":1,"uz":"natural Uzbek translation of the whole segment","explain_uz":"teacher-style explanation in Uzbek, 3-5 sentences","words":[{"word":"new useful word or phrase taken from THIS segment","pos":"noun/verb/...","uz":"Uzbek translation","note":"very short usage note in Uzbek"}],"grammar_uz":"one grammar structure from this segment explained briefly with a formula, or empty string","check":{"q":"one short check question in English about this segment","a":"short answer"}}],"summary_uz":"3 sentence recap in Uzbek","homework_uz":["2-3 short tasks in Uzbek"]}
+Provide EXACTLY ${(o.segments || [text]).length} segment objects, in order, with n equal to the segment number. Give 2-3 words per segment (skip very easy words). Keep it concise.`,
 
   grammar: (text) => `Excerpt from the book:\n"""${text}"""\n
 Find ONE important grammar point actually used in this excerpt (tense, modal, conditional, passive, articles, etc.) suitable for the learner's level.
@@ -44,9 +53,17 @@ Create a writing lesson.
 Return JSON: {"task":"clear writing task in English related to the excerpt","task_uz":"same task in Uzbek","requirements":["word count / use these words / use this grammar"],"useful_phrases":["..."],"model_answer":"model text at learner's level","checklist":["self-check item in Uzbek"]}`,
 };
 
-export async function generateSection(section, excerpt, level) {
+export async function generateSection(section, excerpt, level, opts = {}) {
   const text = excerpt.slice(0, 7000);
-  return callJSON(baseSystem(level), SECTION_PROMPTS[section](text), 5000);
+  if (section === 'teacher') {
+    const segments = splitSegments(text);
+    const data = await callJSON(baseSystem(level), SECTION_PROMPTS.teacher(text, { segments }), 5000);
+    const list = Array.isArray(data.segments) ? data.segments : [];
+    // Inglizcha matn aniq nusxa bo'lishi uchun AI emas, bizning bo'lagimiz ishlatiladi
+    data.segments = segments.map((en, i) => ({ ...(list.find((x) => Number(x.n) === i + 1) || list[i] || {}), n: i + 1, en }));
+    return data;
+  }
+  return callJSON(baseSystem(level), SECTION_PROMPTS[section](text, opts), 5000);
 }
 
 export async function checkWriting(task, userText, level) {

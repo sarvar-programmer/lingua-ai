@@ -338,3 +338,38 @@ label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; c
 }
 @keyframes toast-in { from { transform: translateY(14px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (max-width: 900px) { .toast { bottom: 84px; right: 12px; left: 12px; max-width: none; } }
+
+/* yonma-yon maydonlar bir tekisda tursin */
+.grid > .field + .field { margin-top: 0; }
+
+/* ---------- Ustoz (dars tushuntirish) ---------- */
+.teacher-bubble { display: flex; gap: 14px; align-items: flex-start; }
+.teacher-ava {
+  flex: none; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; font-size: 24px;
+  background: var(--primary-soft); border: 1px solid var(--border);
+}
+.teacher-text {
+  position: relative; flex: 1; background: var(--surface); border: 1px solid var(--border); border-radius: 4px 18px 18px 18px;
+  padding: 16px 18px; box-shadow: var(--shadow-sm); line-height: 1.7; font-size: 15.5px;
+}
+
+/* ---------- Lug'at: dars tanlash ---------- */
+.lesson-picker { margin-bottom: 16px; }
+.lesson-group { margin-bottom: 18px; }
+.lesson-group-h { font-weight: 600; padding: 8px 0; border-bottom: 2px solid var(--border); display: flex; gap: 10px; align-items: center; }
+.check-row { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.check-row input, .chip input { width: auto; margin: 0; }
+.lesson-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0 24px; }
+.chip { display: inline-flex; gap: 6px; align-items: center; padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; cursor: pointer; font-size: 13px; background: var(--surface); }
+.chip.on { background: var(--primary-soft); border-color: var(--primary); }
+
+/* ---------- Kitob o'qish ---------- */
+.reader-layout { display: grid; grid-template-columns: 240px 1fr; gap: 20px; align-items: start; }
+.reader-page { font-family: var(--serif); line-height: 1.85; padding: 28px 32px; max-width: 760px; }
+.reader-page .w { cursor: pointer; border-radius: 3px; }
+.reader-page .w:hover { background: var(--primary-soft); }
+.word-pop { position: fixed; z-index: 60; left: 50%; bottom: 20px; transform: translateX(-50%); width: min(460px, calc(100vw - 32px)); box-shadow: var(--shadow-lg, 0 10px 40px rgba(0,0,0,.2)); }
+@media (max-width: 860px) { .reader-layout { grid-template-columns: 1fr; } .reader-page { padding: 18px; } }
+.lesson-layout > *, .reader-layout > * { min-width: 0; }
+.tag.orange { background: #fff1e0; color: #b45309; }
+.lesson-badge { display: inline-block; margin: 4px 0 6px; padding: 5px 14px; border-radius: 999px; font-weight: 700; font-size: 14px; color: #fff; background: hsl(var(--h, 240) 65% 48%); box-shadow: 0 2px 8px hsl(var(--h, 240) 65% 48% / .35); }

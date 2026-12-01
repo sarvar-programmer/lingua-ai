@@ -1,16 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
 import { DEFAULT_SETTINGS, migrateSettings, onAIEvent, KIND_LABEL } from './lib/providers.js';
 import { useIDB, useLocalStorage } from './lib/storage.js';
+import { mergeCards } from './lib/lessons.js';
 import Dashboard from './components/Dashboard.jsx';
 import Library from './components/Library.jsx';
 import Lesson from './components/Lesson.jsx';
 import Vocabulary from './components/Vocabulary.jsx';
+import Reader from './components/Reader.jsx';
 import Tutor from './components/Tutor.jsx';
 import Settings from './components/Settings.jsx';
 
 const NAV = [
   { id: 'home', label: 'Bosh sahifa', ico: '🏠' },
   { id: 'library', label: 'Kutubxona', ico: '📚' },
+  { id: 'reader', label: "Kitob o'qish", ico: '📖' },
   { id: 'lesson', label: 'Darslar', ico: '🎓' },
   { id: 'vocab', label: "Lug'at", ico: '🧠' },
   { id: 'tutor', label: 'AI ustoz', ico: '💬' },
@@ -46,6 +49,15 @@ export default function App() {
   const [cards, setCards] = useIDB('cards', []);
   const [active, setActive] = useLocalStorage('lingua-active', { bookId: null, part: 0 });
 
+  const [vocabSelRaw, setVocabSelRaw] = useLocalStorage('lingua-vocab-sel', { sel: null });
+  const vocabSel = vocabSelRaw.sel ?? null;
+  const setVocabSel = (sel) => setVocabSelRaw({ sel });
+  const openReader = (bookId, part = 0) => {
+    try { localStorage.setItem('lingua-reader', JSON.stringify({ bookId, part, size: 1 })); } catch { /* ignore */ }
+    setActive({ bookId, part });
+    setPage('reader');
+  };
+
   const dueCount = useMemo(() => cards.filter((c) => c.due <= Date.now()).length, [cards]);
   const book = books.find((b) => b.id === active.bookId) || null;
 
@@ -55,13 +67,10 @@ export default function App() {
   };
 
   const addCards = (newOnes) => {
-    setCards((prev) => {
-      const ids = new Set(prev.map((c) => c.id));
-      return [...prev, ...newOnes.filter((c) => !ids.has(c.id))];
-    });
+    setCards((prev) => mergeCards(prev, newOnes));
   };
 
-const common = { settings, setSettings, books, setBooks, cache, setCache, done, setDone, cards, setCards, addCards, active, setActive, book };
+  const common = { settings, setSettings, books, setBooks, cache, setCache, done, setDone, cards, setCards, addCards, active, setActive, book, vocabSel, setVocabSel, openLesson, openReader, go: setPage };
 
   return (
     <div className="app">
@@ -95,9 +104,10 @@ const common = { settings, setSettings, books, setBooks, cache, setCache, done, 
           </div>
         ) : (
           <>
-            {page === 'home' && <Dashboard {...common} dueCount={dueCount} go={setPage} openLesson={openLesson} />}
-            {page === 'library' && <Library {...common} openLesson={openLesson} go={setPage} />}
-            {page === 'lesson' && <Lesson {...common} go={setPage} />}
+            {page === 'home' && <Dashboard {...common} dueCount={dueCount} />}
+            {page === 'library' && <Library {...common} />}
+            {page === 'reader' && <Reader key={active.bookId + ':' + active.part} {...common} />}
+            {page === 'lesson' && <Lesson {...common} />}
             {page === 'vocab' && <Vocabulary {...common} />}
             {page === 'tutor' && <Tutor {...common} />}
             {page === 'settings' && <Settings {...common} />}

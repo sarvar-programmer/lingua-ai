@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react';
 import { generateSection } from '../lib/ai.js';
+import { makeLesson } from '../lib/lessons.js';
+import { bookKind } from '../lib/books.js';
+import { newCard } from '../lib/storage.js';
 import {
-  GrammarSection, ListeningSection, ReadingSection, SpeakingSection, VocabSection, WritingSection,
+  TeacherSection, sentenceWith, GrammarSection, ListeningSection, ReadingSection, SpeakingSection, VocabSection, WritingSection,
 } from './Skills.jsx';
 
 const TABS = [
+  { id: 'teacher', label: '👨‍🏫 Ustoz' },
   { id: 'reading', label: "📖 O'qish" },
   { id: 'vocab', label: "🧠 Lug'at" },
   { id: 'grammar', label: '🧩 Grammatika' },
@@ -15,10 +19,11 @@ const TABS = [
 
 export default function Lesson(props) {
   const { books, book, active, setActive, cache, setCache, done, setDone, settings, cards, addCards, go } = props;
-  const [tab, setTab] = useState('reading');
+  const [tab0, setTab] = useState('teacher');
   const [busy, setBusy] = useState({}); // cacheKey -> boshlangan vaqt
   const [errors, setErrors] = useState({}); // cacheKey -> xato matni
   const [now, setNow] = useState(Date.now());
+  const [notice, setNotice] = useState(null);
 
   // sekundomer (faqat yaratish davom etayotganda)
   const anyBusy = Object.keys(busy).length > 0;
@@ -42,8 +47,11 @@ export default function Lesson(props) {
   const partIdx = Math.min(active.part, current.parts.length - 1);
   const part = current.parts[partIdx];
   const key = (section) => `${current.id}:${partIdx}:${section}`;
+  const homework = bookKind(current) === 'homework';
+  const tab = homework && tab0 === 'teacher' ? 'grammar' : tab0;
   const data = cache[key(tab)];
-  const isDone = !!done[`${current.id}:${partIdx}`];
+  const lesson = makeLesson(current, partIdx);
+  const isDone = !!done[lesson.key];
   const missing = TABS.filter((t) => !cache[key(t.id)] && !busy[key(t.id)]);
 
   /** Bitta bo'limni yaratadi. Bir nechtasi bir vaqtda ishlashi mumkin. */
@@ -57,7 +65,8 @@ export default function Lesson(props) {
       return n;
     });
     try {
-      const res = await generateSection(section, text, settings.level);
+      const known = section === 'vocab' ? cards.map((c) => c.word).slice(0, 250) : [];
+      const res = await generateSection(section, text, settings.level, { known });
       setCache((prev) => ({ ...prev, [k]: res }));
     } catch (e) {
       setErrors((x) => ({ ...x, [k]: e.message }));
@@ -82,9 +91,37 @@ export default function Lesson(props) {
     });
   };
 
-  const select = (bookId, p) => setActive({ bookId, part: p });
+  const select = (bookId, p) => {
+    setActive({ bookId, part: p });
+    setNotice(null);
+  };
 
-  const shared = { settings, cards, addCards, bookTitle: current.title };
+  /** Darsni tugatganda shu darsning yangi so'zlari lug'atga qo'shiladi (kerak bo'lsa so'z ro'yxati avval yaratiladi). */
+  const finishLesson = async () => {
+    setDone((d) => ({ ...d, [lesson.key]: true }));
+    const items = [];
+    const t = cache[key('teacher')];
+    (t?.segments || []).forEach((sg) =>
+      (sg.words || []).filter((w) => w.word && w.uz).forEach((w) =>
+        items.push(newCard({ word: w.word, pos: w.pos, uz: w.uz, example: sentenceWith(sg.en, w.word) }, current.title, lesson))));
+    let v = cache[key('vocab')];
+    if (!v) {
+      setNotice({ type: 'info', text: "Dars so'zlari tayyorlanmoqda…" });
+      try {
+        const known = [...cards.map((c) => c.word), ...items.map((c) => c.word)].slice(0, 250);
+        v = await generateSection('vocab', part.text, settings.level, { known });
+        setCache((prev) => ({ ...prev, [key('vocab')]: v }));
+      } catch (e) {
+        /* ustoz so'zlari bilan davom etamiz */
+      }
+    }
+    (v?.words || []).forEach((w) => w?.word && items.push(newCard(w, current.title, lesson)));
+    if (items.length) addCards(items);
+    const total = new Set(items.map((c) => c.id)).size;
+    setNotice({ type: 'ok', text: `✅ Dars tugadi. ${total} ta so'z «Lug'at» bo'limiga qo'shildi (${lesson.label}).` });
+  };
+
+  const shared = { settings, cards, addCards, bookTitle: current.title, lesson };
   const k = key(tab);
   const loading = !!busy[k];
   const error = errors[k];
@@ -98,7 +135,9 @@ export default function Lesson(props) {
         <div className="row spread">
           <div>
             <h1>{current.title}</h1>
-            <p style={{ margin: 0 }}>{part.title} · {part.words} so'z</p>
+            <span className="lesson-badge" style={{ '--h': ([...part.title].reduce((a, c) => a + c.charCodeAt(0), 0) * 37) % 360 }}>{part.title}</span>
+            {homework && <span className="tag orange" style={{ marginLeft: 8 }}>🏠 Uy vazifasi</span>}
+            <p style={{ margin: 0 }}>{part.title} · {part.words} so'z · <button className="btn sm ghost" onClick={() => go('reader')}>📖 Kitob sifatida o'qish</button></p>
           </div>
           {books.length > 1 && (
             <select style={{ width: 220 }} value={current.id} onChange={(e) => select(e.target.value, 0)}>
@@ -119,14 +158,24 @@ export default function Lesson(props) {
         </div>
 
         <div>
+          {homework && (
+            <div className="alert info">🏠 Bu uy vazifasi kitobi: mashqlar (Grammatika, Yozish) birinchi turadi. O'z mashqlaringizni shu bo'limlarda bajaring.</div>
+          )}
           <div className="tabs">
-            {TABS.map((t) => (
+            {(homework ? ['grammar', 'writing', 'reading', 'vocab', 'listening', 'speaking', 'teacher'].map((id) => TABS.find((t) => t.id === id)) : TABS).map((t) => (
               <button key={t.id} className={`tab ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}>
                 {t.label}
                 {busy[key(t.id)] ? ' ⏳' : cache[key(t.id)] ? ' ✓' : ''}
               </button>
             ))}
           </div>
+
+          {notice && (
+            <div className={`alert ${notice.type === 'ok' ? 'ok' : 'info'} row spread`}>
+              <span>{notice.text}</span>
+              {notice.type === 'ok' && <button className="btn sm" onClick={() => go('vocab')}>🧠 Lug'atni ochish</button>}
+            </div>
+          )}
 
           {missing.length > 1 && !busyCount && (
             <div className="alert info row spread">
@@ -165,6 +214,7 @@ export default function Lesson(props) {
             </div>
           ) : (
             <>
+              {tab === 'teacher' && <TeacherSection data={data} {...shared} onFinish={finishLesson} isDone={isDone} go={go} />}
               {tab === 'reading' && <ReadingSection data={data} text={part.text} {...shared} />}
               {tab === 'vocab' && <VocabSection data={data} {...shared} />}
               {tab === 'grammar' && <GrammarSection data={data} />}
@@ -174,17 +224,14 @@ export default function Lesson(props) {
               <div className="row spread" style={{ marginTop: 20 }}>
                 <button className="btn ghost sm" onClick={regenerate}>🔄 Qayta yaratish</button>
                 <div className="row">
-                  <button
+                  {(tab !== 'teacher' || isDone) && <button
                     className={`btn ${isDone ? '' : 'good'}`}
-                    onClick={() => setDone((d) => {
-                      const n = { ...d };
-                      const dk = `${current.id}:${partIdx}`;
-                      if (n[dk]) delete n[dk]; else n[dk] = true;
-                      return n;
-                    })}
+                    onClick={() => (isDone
+                      ? setDone((d) => { const n = { ...d }; delete n[lesson.key]; return n; })
+                      : finishLesson())}
                   >
                     {isDone ? '↩ Tugallanmagan deb belgilash' : '✅ Darsni tugatdim'}
-                  </button>
+                  </button>}
                   {partIdx < current.parts.length - 1 && (
                     <button className="btn primary" onClick={() => select(current.id, partIdx + 1)}>Keyingi dars →</button>
                   )}

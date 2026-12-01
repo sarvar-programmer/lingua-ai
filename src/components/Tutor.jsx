@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { baseSystem, callClaude } from '../lib/ai.js';
-import { useIDB } from '../lib/storage.js';
+import { useIDB, newCard } from '../lib/storage.js';
+import { buildDictContext, parseAddMarkers } from '../lib/lessons.js';
 import { recognitionSupported, speak, useRecognition } from '../lib/speech.js';
 
 const STARTERS = [
@@ -10,17 +11,29 @@ const STARTERS = [
   'Intervyu uchun mashq qilamiz',
 ];
 
-export default function Tutor({ settings, book, active }) {
+const COMMANDS = [
+  "Lug'atdagi so'zlardan 10 ta test tuz",
+  "Lug'atdagi so'zlar bilan 5 ta gap yoz",
+  "Shu so'zlar bilan qisqa hikoya yoz",
+  "Meni lug'at bo'yicha so'ra",
+  "Har bir so'z uchun eslab qolish usuli ber",
+  "Shu darsdan 5 ta yangi so'z top va lug'atga qo'sh",
+];
+
+export default function Tutor({ settings, book, active, books, cards, addCards, vocabSel, go }) {
   const [msgs, setMsgs] = useIDB('tutor-chat', []); // suhbat saqlanadi
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [useBook, setUseBook] = useState(false);
   const [autoSpeak, setAutoSpeak] = useState(true);
+  const [useDict, setUseDict] = useState(true);
   const rec = useRecognition();
   const endRef = useRef(null);
 
-  useEffect(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), [msgs, busy]);
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [msgs, busy]);
   useEffect(() => {
     if (!rec.listening && rec.transcript) setInput(rec.transcript);
   }, [rec.listening, rec.transcript]);
@@ -31,12 +44,25 @@ You are now a friendly conversation partner and tutor.
 - Reply mostly in simple English matching the learner's level (short: 2-4 sentences), and end with a follow-up question to keep the conversation going.
 - If the learner makes mistakes, add a short section "✏️ Tuzatish:" in Uzbek showing the corrected sentence and a one-line reason. Do not over-correct.
 - If the learner writes in Uzbek, answer in Uzbek and teach the English equivalent.`;
+    s += `
+COMMAND RULES (very important):
+- Treat every learner message that is an instruction (make a test, write sentences, tell a story, quiz me, give mnemonics, add words...) as a precise command. Do exactly what was asked, in the requested format and with the EXACT requested number of items. Do not add unrelated content or ask unnecessary questions first.
+- Write instructions/explanations in Uzbek where the learner wrote Uzbek; keep the English exercise content in English. For tests: number the questions, give options A-D when asked for multiple choice, and put the answer key at the end.
+- If the learner asks to add / save new words to the dictionary, pick useful NEW words (not already in the dictionary below), mention them with Uzbek translations in the reply, and at the very END of the reply add one marker per word exactly like: [[ADD|word|uzbek translation|short English example sentence]]. Never use the marker otherwise.`;
+    const dict = useDict ? buildDictContext(cards || [], books || [], vocabSel) : { count: 0 };
+    if (useDict && dict.count) {
+      s += `\n\nLEARNER'S DICTIONARY (${dict.count} words from ${dict.lessons} selected lessons${dict.shown < dict.count ? `, first ${dict.shown} shown` : ''}). When a command mentions "dictionary", "my words", "lug'at" or "these words", use ONLY these words, never invent others:\n${dict.text}`;
+    } else if (useDict) {
+      s += `\n\nThe learner's dictionary for the selected lessons is currently EMPTY. If a command needs dictionary words, say so briefly in Uzbek and suggest finishing a lesson first.`;
+    }
     if (useBook && book) {
       const part = book.parts[Math.min(active.part, book.parts.length - 1)];
       s += `\nThe learner is studying this book excerpt ("${book.title}"); use it as a topic when helpful:\n"""${part.text.slice(0, 3000)}"""`;
     }
     return s;
   };
+
+  const dictInfo = buildDictContext(cards || [], books || [], vocabSel);
 
   const send = async (text) => {
     const content = (text ?? input).trim();
@@ -48,9 +74,11 @@ You are now a friendly conversation partner and tutor.
     setBusy(true);
     setError('');
     try {
-      const reply = await callClaude({ system: system(), messages: next.slice(-20), max_tokens: 900 });
-      setMsgs([...next, { role: 'assistant', content: reply }]);
-      if (autoSpeak) speak(reply.split('✏️')[0].slice(0, 600));
+      const reply = await callClaude({ system: system(), messages: next.slice(-20).map(({ role, content }) => ({ role, content })), max_tokens: 1800 });
+      const { clean, words } = parseAddMarkers(reply);
+      if (words.length) addCards(words.map((w) => newCard({ word: w.word, uz: w.uz, example: w.example }, 'AI ustoz')));
+      setMsgs([...next, { role: 'assistant', content: clean, added: words.map((w) => w.word) }]);
+      if (autoSpeak) speak(clean.split('✏️')[0].slice(0, 600));
     } catch (e) {
       setError(e.message);
       setMsgs(msgs); // javob kelmadi: xabar yo'qolmasin
@@ -71,6 +99,10 @@ You are now a friendly conversation partner and tutor.
         <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: 0, color: 'var(--text)' }}>
           <input type="checkbox" style={{ width: 'auto' }} checked={autoSpeak} onChange={(e) => setAutoSpeak(e.target.checked)} /> Javobni ovoz bilan o'qish
         </label>
+        <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: 0, color: 'var(--text)' }}>
+          <input type="checkbox" style={{ width: 'auto' }} checked={useDict} onChange={(e) => setUseDict(e.target.checked)} />
+          Tanlangan darslar lug'ati: <b>{dictInfo.count} ta so'z · {dictInfo.lessons} ta dars</b>
+        </label>
         {book && (
           <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: 0, color: 'var(--text)' }}>
             <input type="checkbox" style={{ width: 'auto' }} checked={useBook} onChange={(e) => setUseBook(e.target.checked)} /> Joriy dars mavzusida
@@ -86,6 +118,7 @@ You are now a friendly conversation partner and tutor.
               <div className="big">💬</div>
               <p>Suhbatni boshlang. Masalan:</p>
               <div className="chips" style={{ justifyContent: 'center' }}>
+                {COMMANDS.map((s) => <button key={s} className="chip" onClick={() => send(s)}>⚡ {s}</button>)}
                 {STARTERS.map((s) => <button key={s} className="chip" onClick={() => send(s)}>{s}</button>)}
               </div>
             </div>
@@ -93,6 +126,12 @@ You are now a friendly conversation partner and tutor.
           {msgs.map((m, i) => (
             <div key={i} className={`msg ${m.role}`}>
               {m.content}
+              {m.added?.length > 0 && (
+                <div className="alert ok" style={{ margin: '10px 0 0' }}>
+                  ✅ Lug'atga qo'shildi: {m.added.join(', ')}{' '}
+                  <button className="btn sm" onClick={() => go('vocab')}>Lug'atni ochish</button>
+                </div>
+              )}
               {m.role === 'assistant' && (
                 <div><button className="btn sm ghost" onClick={() => speak(m.content.split('✏️')[0])}>🔊</button></div>
               )}

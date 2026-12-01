@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
-import { makeBook, readBookFile } from '../lib/books.js';
+import { makeBook, readBookFile, splitIntoParts, splitByHeadings, bookKind } from '../lib/books.js';
 
-export default function Library({ books, setBooks, done, cache, setCache, setDone, openLesson }) {
+export default function Library({ books, setBooks, done, cache, setCache, setDone, setCards, openLesson, openReader }) {
   const input = useRef(null);
   const [drag, setDrag] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -33,6 +33,22 @@ export default function Library({ books, setBooks, done, cache, setCache, setDon
     setBooks((prev) => prev.filter((x) => x.id !== b.id));
     setCache((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => !k.startsWith(b.id + ':'))));
     setDone((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => !k.startsWith(b.id + ':'))));
+  };
+
+  /** Eski (so'z soniga qarab bo'lingan) kitobni o'z bo'limlari (Unit/Chapter) bo'yicha qayta bo'ladi. */
+  const resplit = (b) => {
+    const text = b.parts.map((p) => p.text).join('\n\n');
+    if (!splitByHeadings(text)) {
+      alert("Bu kitobda «Unit 1, Unit 2…» yoki «Chapter 1…» kabi bo'limlar topilmadi, shuning uchun bo'linish o'zgarmadi.");
+      return;
+    }
+    if (!confirm("Kitob o'z bo'limlari (Unit/Chapter) bo'yicha qayta bo'linadi. Shu kitobning yaratilgan darslari va «tugatilgan» belgilari o'chadi (lug'atdagi so'zlar saqlanadi). Davom etasizmi?")) return;
+    const parts = splitIntoParts(text);
+    setBooks((prev) => prev.map((x) => (x.id === b.id ? { ...x, parts } : x)));
+    const mine = (k) => k.startsWith(b.id + ':');
+    setCache((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => !mine(k))));
+    setDone((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => !mine(k))));
+    setCards((prev) => prev.map((c) => (c.lessons?.some(mine) ? { ...c, lessons: c.lessons.filter((k) => !mine(k)) } : c)));
   };
 
   const progress = (b) => {
@@ -80,14 +96,24 @@ export default function Library({ books, setBooks, done, cache, setCache, setDon
             <div key={b.id} className="card book-card">
               <div className="book-cover">{b.title[0]?.toUpperCase()}</div>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <h3 style={{ marginBottom: 2 }}>{b.title}</h3>
+                <h3 style={{ marginBottom: 2 }}>
+                  {b.title}{' '}
+                  {bookKind(b) === 'homework' && <span className="tag orange">🏠 Uy vazifasi kitobi</span>}
+                </h3>
                 <div className="muted small">
                   {b.wordCount.toLocaleString()} so'z · {b.parts.length} ta dars
+                  {' · '}<button className="btn sm ghost" onClick={() => setBooks((prev) => prev.map((x) => (x.id === b.id ? { ...x, kind: bookKind(b) === 'homework' ? 'main' : 'homework' } : x)))}>
+                    {bookKind(b) === 'homework' ? 'Asosiy kitob qilish' : '🏠 Uy vazifasi kitobi deb belgilash'}
+                  </button>
+                  {b.parts.every((p) => /-dars$/.test(p.title)) && (
+                    <> · <button className="btn sm ghost" onClick={() => resplit(b)}>🔄 Unit/Chapter bo'yicha bo'lish</button></>
+                  )}
                 </div>
                 <div className="progress" style={{ marginTop: 10 }}><i style={{ width: `${progress(b)}%` }} /></div>
               </div>
               <div className="row">
-                <button className="btn primary" onClick={() => openLesson(b.id, 0)}>Darslarni ochish</button>
+                <button className="btn" onClick={() => openReader(b.id, 0)}>📖 O'qish</button>
+                <button className="btn primary" onClick={() => openLesson(b.id, 0)}>🎓 Dars</button>
                 <button className="btn icon ghost" title="O'chirish" onClick={() => remove(b)}>🗑</button>
               </div>
             </div>
