@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { idbSet } from '../lib/storage.js';
 import { makeBook, readBookFile, splitIntoParts, splitByHeadings, bookKind } from '../lib/books.js';
 
 export default function Library({ books, setBooks, done, cache, setCache, setDone, setCards, openLesson, openReader }) {
@@ -17,7 +18,11 @@ export default function Library({ books, setBooks, done, cache, setCache, setDon
       const added = [];
       for (const f of files) {
         const text = await readBookFile(f, setStatus, signal.current);
-        added.push(makeBook(f, text));
+        const bk = makeBook(f, text);
+        if (/\.pdf$/i.test(f.name)) {
+          try { await idbSet('pdf:' + bk.id, await f.arrayBuffer()); bk.hasPdf = true; } catch { /* joy yetmasa, matn rejimi qoladi */ }
+        }
+        added.push(bk);
       }
       setBooks((prev) => [...prev, ...added]);
     } catch (e) {
@@ -31,6 +36,7 @@ export default function Library({ books, setBooks, done, cache, setCache, setDon
   const remove = (b) => {
     if (!confirm(`«${b.title}» kitobini o'chirasizmi? Uning darslari ham o'chadi.`)) return;
     setBooks((prev) => prev.filter((x) => x.id !== b.id));
+    idbSet('pdf:' + b.id, null).catch(() => {});
     setCache((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => !k.startsWith(b.id + ':'))));
     setDone((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => !k.startsWith(b.id + ':'))));
   };

@@ -134,7 +134,7 @@ function WordList({ cards, setCards, books, sel }) {
           {g.cards.map((c) => (
             <div key={c.id} className="row spread" style={{ padding: '10px 0', borderBottom: '1px dashed var(--border)' }}>
               <div>
-                <b>{c.word}</b> <span className="muted">— {c.uz}</span>
+                <b>{c.word}</b> <span className="muted">— {c.uz}</span>{c.book_tr && c.book_tr !== c.uz && <span className="small"> · 📖 {c.book_tr}</span>}
                 {c.example && <div className="small muted">{c.example}</div>}
               </div>
               <div className="row">

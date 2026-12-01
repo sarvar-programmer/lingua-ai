@@ -17,9 +17,11 @@ const MCQ = `"questions": [{"q": "...", "options": ["A","B","C","D"], "answer": 
 
 export const SECTION_PROMPTS = {
   vocab: (text, o = {}) => `Excerpt from the book:\n"""${text}"""\n
-Pick the 8 most useful words/phrases from this excerpt for the learner's level (not too easy, not too rare). Keep every field SHORT.${o.known?.length ? `
-The learner ALREADY KNOWS or has saved these words, so do NOT choose them (pick other new words instead): ${o.known.join(', ')}.` : ''}
-Return JSON: {"words":[{"word":"","pos":"noun/verb/...","ipa":"/.../","uz":"Uzbek translation","definition":"simple English definition","example":"sentence taken or adapted from excerpt","example_uz":"Uzbek translation of example","mnemonic":"one short memorable Uzbek keyword-method association (sound-alike Uzbek word + vivid image)","family":["max 3 related forms or collocations"]}]}`,
+STEP 1 — look for a READY-MADE vocabulary list in the excerpt: a "Word list", "Vocabulary", "Key words", "Glossary", "Word bank" section or a series of headwords each followed by a definition, translation or example.
+IF THE BOOK HAS SUCH A LIST: extract ALL its entries (up to 30) EXACTLY as the book gives them. Do not invent, replace or skip words, and ignore any "already known" list. Keep the book's spelling and part of speech; copy the book's own definition into "definition" and the book's own example sentence into "example" word for word. If the book gives a translation in any language, copy it word for word into "book_tr"; "uz" is the Uzbek translation (use the book's translation itself when it is Uzbek, otherwise translate the book's meaning). Set "mnemonic" to "" and "family" to [] to save space. Set top-level "from_book": true.
+IF THERE IS NO READY-MADE LIST: set "from_book": false and pick the 8 most useful words/phrases from this excerpt for the learner's level (not too easy, not too rare). Keep every field SHORT.${o.known?.length ? `
+In that case the learner ALREADY KNOWS or has saved these words, so do NOT choose them (pick other new words instead): ${o.known.join(', ')}.` : ''}
+Return JSON: {"from_book":false,"words":[{"word":"","pos":"noun/verb/...","ipa":"/.../","uz":"Uzbek translation","book_tr":"translation exactly as printed in the book, or empty","definition":"simple English definition (the book's own when from_book)","example":"sentence taken or adapted from excerpt","example_uz":"Uzbek translation of example","mnemonic":"one short memorable Uzbek keyword-method association (sound-alike Uzbek word + vivid image)","family":["max 3 related forms or collocations"]}]}`,
 
   teacher: (text, o = {}) => `A book excerpt is split into numbered segments:
 ${(o.segments || [text]).map((s, i) => `[${i + 1}] ${s}`).join('\n\n')}
@@ -62,6 +64,10 @@ export async function generateSection(section, excerpt, level, opts = {}) {
     // Inglizcha matn aniq nusxa bo'lishi uchun AI emas, bizning bo'lagimiz ishlatiladi
     data.segments = segments.map((en, i) => ({ ...(list.find((x) => Number(x.n) === i + 1) || list[i] || {}), n: i + 1, en }));
     return data;
+  }
+  if (section === 'vocab') {
+    // kitobdagi tayyor lug'at ro'yxati matnning oxirida bo'lishi mumkin — vocab uchun ko'proq matn beramiz
+    return callJSON(baseSystem(level), SECTION_PROMPTS.vocab(excerpt.slice(0, 14000), opts), 7000);
   }
   return callJSON(baseSystem(level), SECTION_PROMPTS[section](text, opts), 5000);
 }

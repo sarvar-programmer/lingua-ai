@@ -445,3 +445,17 @@ pre, .passage { white-space: pre-wrap; overflow-wrap: anywhere; }
 .part-list, .tabs { overflow-x: auto; overflow-y: hidden; flex-wrap: nowrap; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
 .part-btn, .tab { flex: 0 0 auto; width: auto; white-space: nowrap; min-width: max-content; }
 @media (max-width: 900px) { .part-list { max-width: 100%; padding: 8px; } }
+
+/* ---------- PDF (asl holida o'qish) ---------- */
+.pdf-bar { margin-bottom: 10px; position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 6px 0; }
+.pdf-page-input { width: 64px !important; padding: 6px 8px; text-align: center; }
+.pdf-wrap { position: relative; overflow: auto; background: var(--surface-2); border-radius: 14px; padding: 8px; max-height: 78vh; -webkit-overflow-scrolling: touch; }
+.pdf-page { position: relative; margin: 0 auto; width: max-content; background: #fff; box-shadow: var(--shadow-sm); line-height: 0; }
+.pdf-page canvas { display: block; }
+.pdf-loading { position: absolute; z-index: 3; top: 12px; left: 50%; transform: translateX(-50%); background: var(--surface); padding: 6px 14px; border-radius: 99px; box-shadow: var(--shadow-sm); font-size: 13px; }
+.textLayer { position: absolute; left: 0; top: 0; overflow: clip; line-height: 1; text-size-adjust: none; transform-origin: 0 0; z-index: 2; }
+.textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: pointer; transform-origin: 0% 0%; }
+.textLayer ::selection { background: rgba(79, 70, 229, 0.3); }
+.textLayer, .textLayer * { min-width: auto; }
+/* pdf.js 4.x satr uslubini inline beradi; 5+/6 esa CSS o'zgaruvchilar bilan — ikkalasi uchun */
+.textLayer :is(span, br) { font-size: calc(var(--total-scale-factor, 1) * var(--font-height, 0px)); transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)); line-height: 1; }

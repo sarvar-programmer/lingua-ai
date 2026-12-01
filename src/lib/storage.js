@@ -88,6 +88,7 @@ export function newCard(w, source, lesson) {
     pos: w.pos || '',
     ipa: w.ipa || '',
     uz: w.uz || '',
+    book_tr: w.book_tr || '',
     definition: w.definition || '',
     example: w.example || '',
     example_uz: w.example_uz || '',

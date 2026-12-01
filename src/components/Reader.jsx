@@ -1,19 +1,53 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { explainText } from '../lib/ai.js';
 import { makeLesson } from '../lib/lessons.js';
-import { newCard } from '../lib/storage.js';
+import { newCard, idbGet, idbSet } from '../lib/storage.js';
+import PdfView from './PdfView.jsx';
 import { speak, stopSpeaking } from '../lib/speech.js';
 import { useLocalStorage } from '../lib/storage.js';
 
 const SIZES = [15, 17, 19, 22];
 
-export default function Reader({ books, settings, cards, addCards, active, setActive, openLesson, go }) {
+export default function Reader({ books, setBooks, settings, cards, addCards, active, setActive, openLesson, go }) {
   const [pos, setPos] = useLocalStorage('lingua-reader', { bookId: null, part: 0, size: 1 });
   const book = books.find((b) => b.id === (pos.bookId || active.bookId)) || books[0];
   const [pop, setPop] = useState(null); // { word, sentence, loading, data, error }
   const topRef = useRef(null);
 
-  const partIdx = book ? Math.min(pos.part, book.parts.length - 1) : 0;
+  const [pdfBuf, setPdfBuf] = useState(undefined); // undefined = tekshirilmoqda, null = yo'q
+  const [pdfPart, setPdfPart] = useState(0);
+  const fileRef = useRef(null);
+  const view = pdfBuf && pos.view !== 'text' ? 'pdf' : 'text';
+
+  useEffect(() => {
+    let alive = true;
+    setPdfBuf(undefined);
+    if (book) idbGet('pdf:' + book.id).then((b) => alive && setPdfBuf(b || null)).catch(() => alive && setPdfBuf(null));
+    return () => { alive = false; };
+  }, [book?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const normParts = useMemo(() => (book ? book.parts.map((p) => p.text.replace(/\s+/g, ' ')) : []), [book]);
+  const onPageText = (raw) => {
+    const t = raw.replace(/\s+/g, ' ').trim();
+    if (t.length < 30) return;
+    const votes = new Map();
+    for (let k = 0; k < 6; k++) {
+      const at = Math.floor(((t.length - 40) * k) / 5);
+      const sample = t.slice(Math.max(0, at), Math.max(0, at) + 40);
+      const i = normParts.findIndex((p) => p.includes(sample));
+      if (i >= 0) votes.set(i, (votes.get(i) || 0) + 1);
+    }
+    const best = [...votes.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (best) setPdfPart(best[0]);
+  };
+  const attachPdf = async (f) => {
+    if (!f) return;
+    await idbSet('pdf:' + book.id, await f.arrayBuffer());
+    setBooks?.((prev) => prev.map((x) => (x.id === book.id ? { ...x, hasPdf: true } : x)));
+    setPdfBuf(await idbGet('pdf:' + book.id));
+  };
+
+  const partIdx = book ? Math.min(view === 'pdf' ? pdfPart : pos.part, book.parts.length - 1) : 0;
   const part = book?.parts[partIdx];
   const lesson = book ? makeLesson(book, partIdx) : null;
   const size = SIZES[Math.min(pos.size ?? 1, SIZES.length - 1)];
@@ -35,7 +69,7 @@ export default function Reader({ books, settings, cards, addCards, active, setAc
     );
   }
 
-  const set = (patch) => setPos({ ...pos, bookId: book.id, part: partIdx, ...patch });
+  const set = (patch) => setPos({ ...pos, bookId: book.id, part: view === 'pdf' ? pos.part : partIdx, ...patch });
 
   const sentenceOf = (text, word) => {
     const m = text.match(/[^.!?]+[.!?]*/g) || [text];
@@ -81,12 +115,45 @@ export default function Reader({ books, settings, cards, addCards, active, setAc
                 {books.map((b) => <option key={b.id} value={b.id}>{b.title}</option>)}
               </select>
             )}
+            {view === 'text' && <>
             <button className="btn sm" disabled={(pos.size ?? 1) <= 0} onClick={() => set({ size: (pos.size ?? 1) - 1 })}>A−</button>
             <button className="btn sm" disabled={(pos.size ?? 1) >= SIZES.length - 1} onClick={() => set({ size: (pos.size ?? 1) + 1 })}>A+</button>
+            </>}
           </div>
         </div>
       </div>
 
+      <div className="row" style={{ marginBottom: 14 }}>
+        {pdfBuf && (
+          <div className="seg">
+            <button className={view === 'pdf' ? 'on' : ''} onClick={() => set({ view: 'pdf' })}>📄 Asl holida (PDF)</button>
+            <button className={view === 'text' ? 'on' : ''} onClick={() => set({ view: 'text' })}>Aa Matn rejimi</button>
+          </div>
+        )}
+        {pdfBuf === null && (
+          <>
+            <input ref={fileRef} type="file" accept=".pdf" hidden onChange={(e) => attachPdf(e.target.files[0])} />
+            <button className="btn sm" onClick={() => fileRef.current?.click()}>📄 Asl PDF'ni biriktirish</button>
+            <span className="muted small">Kitobni PDF'dagi asl ko'rinishida o'qish uchun shu kitobning PDF faylini tanlang.</span>
+          </>
+        )}
+      </div>
+
+      {view === 'pdf' ? (
+        <div>
+          <div className="row spread" style={{ marginBottom: 10 }}>
+            <span className="tag teal">📍 {part.title}</span>
+            <button className="btn sm primary" onClick={() => openLesson(book.id, partIdx)}>🎓 Shu qismdan dars</button>
+          </div>
+          <PdfView
+            buffer={pdfBuf}
+            page={pos.pdfPage || 1}
+            setPage={(n) => { setPop(null); setPos({ ...pos, bookId: book.id, pdfPage: n }); }}
+            onPageText={onPageText}
+            onWord={lookup}
+          />
+        </div>
+      ) : (
       <div className="reader-layout">
         <div className="card part-list">
           {book.parts.map((p, i) => (
@@ -114,6 +181,7 @@ export default function Reader({ books, settings, cards, addCards, active, setAc
           </div>
         </div>
       </div>
+      )}
 
       {pop && (
         <div className="card word-pop">
