@@ -373,3 +373,70 @@ label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; c
 .lesson-layout > *, .reader-layout > * { min-width: 0; }
 .tag.orange { background: #fff1e0; color: #b45309; }
 .lesson-badge { display: inline-block; margin: 4px 0 6px; padding: 5px 14px; border-radius: 999px; font-weight: 700; font-size: 14px; color: #fff; background: hsl(var(--h, 240) 65% 48%); box-shadow: 0 2px 8px hsl(var(--h, 240) 65% 48% / .35); }
+
+/* ---------- Responsiv tuzatishlar ---------- */
+*, *::before, *::after { min-width: 0; }
+html, body { overflow-x: hidden; }
+img, svg, video, canvas { max-width: 100%; }
+.book-card { flex-wrap: wrap; align-items: flex-start; }
+.book-main { flex: 1 1 220px; min-width: 0; }
+.book-main h3 { word-break: break-word; overflow-wrap: anywhere; }
+.book-tools { margin-top: 6px; gap: 4px 8px; }
+.book-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-left: auto; }
+.seg { display: inline-flex; background: var(--surface-2); border-radius: 12px; padding: 3px; gap: 2px; flex-wrap: wrap; }
+.seg button { border: none; background: none; padding: 7px 12px; border-radius: 9px; font-weight: 600; font-size: 13px; cursor: pointer; color: var(--muted); }
+.seg button.on { background: var(--surface); color: var(--primary); box-shadow: var(--shadow-sm); }
+.card { overflow-wrap: anywhere; }
+pre, .passage { white-space: pre-wrap; overflow-wrap: anywhere; }
+.btn { max-width: 100%; }
+@media (max-width: 640px) {
+  .main { padding: 18px 14px 100px; }
+  .card { padding: 16px; }
+  .book-card { gap: 12px; }
+  .book-cover { width: 44px; height: 60px; font-size: 18px; }
+  .book-actions { width: 100%; margin-left: 0; }
+  .book-actions .btn { flex: 1 1 auto; justify-content: center; }
+  .book-actions .btn.icon { flex: none; }
+  .page-head .row { width: 100%; }
+  .page-head select { width: 100% !important; }
+  .chat { height: calc(100dvh - 300px); min-height: 360px; }
+  .msg { max-width: 94%; }
+  .chat-input { gap: 8px; }
+  .lesson-chips { margin-left: 0; }
+  .word-pop { bottom: 76px; }
+  .reader-page { padding: 16px; }
+  .tabs { margin-left: -4px; margin-right: -4px; }
+  .grid.cols-2, .grid.cols-3, .grid.cols-4 { grid-template-columns: 1fr; }
+  .teacher-bubble { gap: 10px; }
+  .teacher-ava { width: 36px; height: 36px; font-size: 18px; }
+  .teacher-text { padding: 12px 14px; font-size: 15px; }
+  .row.spread { gap: 8px; }
+}
+@media (max-width: 380px) { h1 { font-size: 22px; } .btn { padding: 8px 12px; } }
+.btn { white-space: nowrap; }
+.chat-input .btn, .chat-input .mic { flex: none; }
+.chat-input textarea { flex: 1; min-width: 0; }
+.nav-item { white-space: nowrap; }
+
+/* ---------- Pastki menyu: har doim pastda, 7 ta bo'lim sig'adi ---------- */
+@media (max-width: 900px) {
+  .sidebar {
+    position: fixed !important; left: 0; right: 0; bottom: 0; top: auto !important; width: 100%;
+    overflow: hidden; justify-content: space-between; gap: 0; padding: 4px 2px calc(4px + env(safe-area-inset-bottom));
+    background: var(--surface); box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.08); transform: none;
+  }
+  .nav-item { flex: 1 1 0; min-width: 0; padding: 6px 2px; font-size: 10px; line-height: 1.15; text-align: center; white-space: normal; gap: 2px; }
+  .nav-item .ico, .nav-item > span:first-child { font-size: 20px; }
+  .main { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
+  .toast { bottom: calc(86px + env(safe-area-inset-bottom)); }
+}
+
+/* Pastki menyu: faqat o'zi yonga suriladi, sahifa qotib turadi */
+@media (max-width: 900px) {
+  .sidebar {
+    overflow-x: auto !important; overflow-y: hidden; justify-content: flex-start; flex-wrap: nowrap;
+    overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; touch-action: pan-x;
+  }
+  .sidebar::-webkit-scrollbar { display: none; }
+  .nav-item { flex: 0 0 auto; min-width: 74px; padding: 6px 8px; font-size: 11px; white-space: nowrap; }
+}
