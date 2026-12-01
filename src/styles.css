@@ -440,3 +440,8 @@ pre, .passage { white-space: pre-wrap; overflow-wrap: anywhere; }
   .sidebar::-webkit-scrollbar { display: none; }
   .nav-item { flex: 0 0 auto; min-width: 74px; padding: 6px 8px; font-size: 11px; white-space: nowrap; }
 }
+
+/* Dars ro'yxati va bo'limlar (tab): o'zi yonga suriladi, elementlar siqilmaydi */
+.part-list, .tabs { overflow-x: auto; overflow-y: hidden; flex-wrap: nowrap; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+.part-btn, .tab { flex: 0 0 auto; width: auto; white-space: nowrap; min-width: max-content; }
+@media (max-width: 900px) { .part-list { max-width: 100%; padding: 8px; } }
