@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { baseSystem, callClaude } from '../lib/ai.js';
-import { useIDB, newCard } from '../lib/storage.js';
+import { useIDB, useLocalStorage, newCard } from '../lib/storage.js';
 import { buildDictContext, parseAddMarkers } from '../lib/lessons.js';
-import { recognitionSupported, speak, useRecognition } from '../lib/speech.js';
+import { recognitionSupported, speak, useRecognition, stopSpeaking } from '../lib/speech.js';
 
 const STARTERS = [
   'Keling, oddiy suhbat qilamiz',
@@ -26,7 +26,9 @@ export default function Tutor({ settings, book, active, books, cards, addCards, 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [useBook, setUseBook] = useState(false);
-  const [autoSpeak, setAutoSpeak] = useState(true);
+  const [pref, setPref] = useLocalStorage('lingua-tutor-mode', { mode: 'both' }); // text | both | voice
+  const mode = pref.mode;
+  const [shownText, setShownText] = useState({});
   const [useDict, setUseDict] = useState(true);
   const rec = useRecognition();
   const endRef = useRef(null);
@@ -44,6 +46,7 @@ You are now a friendly conversation partner and tutor.
 - Reply mostly in simple English matching the learner's level (short: 2-4 sentences), and end with a follow-up question to keep the conversation going.
 - If the learner makes mistakes, add a short section "✏️ Tuzatish:" in Uzbek showing the corrected sentence and a one-line reason. Do not over-correct.
 - If the learner writes in Uzbek, answer in Uzbek and teach the English equivalent.`;
+    if (mode === 'voice') s += `\nVOICE MODE: the learner only LISTENS to your reply with a text-to-speech voice. Answer in simple spoken English only (no Uzbek, no markdown, no lists, no emojis, no tables, no special symbols), short and conversational: at most 5 sentences. Spell out numbers and read exercises naturally.\n`;
     s += `
 COMMAND RULES (very important):
 - Treat every learner message that is an instruction (make a test, write sentences, tell a story, quiz me, give mnemonics, add words...) as a precise command. Do exactly what was asked, in the requested format and with the EXACT requested number of items. Do not add unrelated content or ask unnecessary questions first.
@@ -78,7 +81,7 @@ COMMAND RULES (very important):
       const { clean, words } = parseAddMarkers(reply);
       if (words.length) addCards(words.map((w) => newCard({ word: w.word, uz: w.uz, example: w.example }, 'AI ustoz')));
       setMsgs([...next, { role: 'assistant', content: clean, added: words.map((w) => w.word) }]);
-      if (autoSpeak) speak(clean.split('✏️')[0].slice(0, 600));
+      if (mode !== 'text') speak(clean.split('✏️')[0].replace(/[*_#`]/g, '').slice(0, mode === 'voice' ? 1500 : 600));
     } catch (e) {
       setError(e.message);
       setMsgs(msgs); // javob kelmadi: xabar yo'qolmasin
@@ -96,9 +99,11 @@ COMMAND RULES (very important):
       </div>
 
       <div className="row" style={{ marginBottom: 12 }}>
-        <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: 0, color: 'var(--text)' }}>
-          <input type="checkbox" style={{ width: 'auto' }} checked={autoSpeak} onChange={(e) => setAutoSpeak(e.target.checked)} /> Javobni ovoz bilan o'qish
-        </label>
+        <div className="seg" role="group" aria-label="Javob turi">
+          {[['text', '📝 Matn'], ['both', '📝🔊 Matn + ovoz'], ['voice', '🔊 Faqat ovoz']].map(([id, label]) => (
+            <button key={id} className={mode === id ? 'on' : ''} onClick={() => { setPref({ mode: id }); if (id === 'text') stopSpeaking(); }}>{label}</button>
+          ))}
+        </div>
         <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: 0, color: 'var(--text)' }}>
           <input type="checkbox" style={{ width: 'auto' }} checked={useDict} onChange={(e) => setUseDict(e.target.checked)} />
           Tanlangan darslar lug'ati: <b>{dictInfo.count} ta so'z · {dictInfo.lessons} ta dars</b>
@@ -125,7 +130,13 @@ COMMAND RULES (very important):
           )}
           {msgs.map((m, i) => (
             <div key={i} className={`msg ${m.role}`}>
-              {m.content}
+              {m.role === 'assistant' && mode === 'voice' && !shownText[i] ? (
+                <div className="row">
+                  <span>🔊 Ovozli javob</span>
+                  <button className="btn sm" onClick={() => speak(m.content.replace(/[*_#`]/g, '').slice(0, 1500))}>▶ Qayta tinglash</button>
+                  <button className="btn sm ghost" onClick={() => setShownText({ ...shownText, [i]: true })}>📝 Matn</button>
+                </div>
+              ) : m.content}
               {m.added?.length > 0 && (
                 <div className="alert ok" style={{ margin: '10px 0 0' }}>
                   ✅ Lug'atga qo'shildi: {m.added.join(', ')}{' '}
@@ -151,7 +162,7 @@ COMMAND RULES (very important):
             value={rec.listening ? rec.transcript : input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
-            placeholder="Xabar yozing… (Enter — yuborish)"
+            placeholder="Xabar yozing…"
             rows={1}
           />
           <button className="btn primary" onClick={() => send()} disabled={busy || !input.trim()}>Yuborish</button>

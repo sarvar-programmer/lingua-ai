@@ -95,23 +95,23 @@ export default function Library({ books, setBooks, done, cache, setCache, setDon
           books.map((b) => (
             <div key={b.id} className="card book-card">
               <div className="book-cover">{b.title[0]?.toUpperCase()}</div>
-              <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="book-main">
                 <h3 style={{ marginBottom: 2 }}>
                   {b.title}{' '}
                   {bookKind(b) === 'homework' && <span className="tag orange">🏠 Uy vazifasi kitobi</span>}
                 </h3>
-                <div className="muted small">
-                  {b.wordCount.toLocaleString()} so'z · {b.parts.length} ta dars
-                  {' · '}<button className="btn sm ghost" onClick={() => setBooks((prev) => prev.map((x) => (x.id === b.id ? { ...x, kind: bookKind(b) === 'homework' ? 'main' : 'homework' } : x)))}>
+                <div className="muted small">{b.wordCount.toLocaleString()} so'z · {b.parts.length} ta dars</div>
+                <div className="row book-tools">
+                  <button className="btn sm ghost" onClick={() => setBooks((prev) => prev.map((x) => (x.id === b.id ? { ...x, kind: bookKind(b) === 'homework' ? 'main' : 'homework' } : x)))}>
                     {bookKind(b) === 'homework' ? 'Asosiy kitob qilish' : '🏠 Uy vazifasi kitobi deb belgilash'}
                   </button>
                   {b.parts.every((p) => /-dars$/.test(p.title)) && (
-                    <> · <button className="btn sm ghost" onClick={() => resplit(b)}>🔄 Unit/Chapter bo'yicha bo'lish</button></>
+                    <button className="btn sm ghost" onClick={() => resplit(b)}>🔄 Unit/Chapter bo'yicha bo'lish</button>
                   )}
                 </div>
                 <div className="progress" style={{ marginTop: 10 }}><i style={{ width: `${progress(b)}%` }} /></div>
               </div>
-              <div className="row">
+              <div className="book-actions">
                 <button className="btn" onClick={() => openReader(b.id, 0)}>📖 O'qish</button>
                 <button className="btn primary" onClick={() => openLesson(b.id, 0)}>🎓 Dars</button>
                 <button className="btn icon ghost" title="O'chirish" onClick={() => remove(b)}>🗑</button>
