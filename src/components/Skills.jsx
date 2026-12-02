@@ -196,7 +196,7 @@ export function VocabSection({ data, addCards, bookTitle, cards, lesson }) {
           <h2 style={{ margin: 0 }}>{data.from_book ? `📖 Kitobdagi tayyor lug'at: ${words.length} ta so'z` : `Darsning ${words.length} ta yangi so'zi`}</h2>
           <p className="muted small" style={{ margin: 0 }}>
             {data.from_book
-              ? "So'zlar kitobda qanday berilgan bo'lsa, shunday olindi (kitobdagi ta'rif va misollari bilan). «Darsni tugatdim» bosilganda hammasi «Lug'at»ga qo'shiladi."
+              ? "So'zlar kitobda qanday berilgan bo'lsa, shunday olindi: kitobning o'z tarjimasi (📖), ta'rifi va misollari bilan. «Darsni tugatdim» bosilganda hammasi «Lug'at»ga qo'shiladi."
               : "Lug'atingizda yo'q so'zlar tanlandi. «Darsni tugatdim» bosilganda ular avtomatik «Lug'at» bo'limiga qo'shiladi."}
           </p>
         </div>
@@ -213,8 +213,17 @@ export function VocabSection({ data, addCards, bookTitle, cards, lesson }) {
               <span className="tag">{w.pos}</span>
               <button className="btn sm ghost" onClick={() => speak(w.word, { rate: 0.8 })}>🔊</button>
             </div>
-            <div><b>{w.uz}</b></div>
-            {w.book_tr && w.book_tr !== w.uz && <div className="small">📖 Kitobda: {w.book_tr}</div>}
+            {data.from_book && w.book_tr ? (
+              <>
+                <div><b>📖 {w.book_tr}</b></div>
+                {w.uz && w.uz !== w.book_tr && <div className="small">🇺🇿 {w.uz}</div>}
+              </>
+            ) : (
+              <>
+                <div><b>{w.uz}</b></div>
+                {w.book_tr && w.book_tr !== w.uz && <div className="small">📖 Kitobda: {w.book_tr}</div>}
+              </>
+            )}
             <div className="muted small">{w.definition}</div>
             <div className="example">{w.example}<br /><span className="muted">{w.example_uz}</span></div>
             {w.mnemonic && <div className="mnemonic"><b>💡 Eslab qolish:</b> {w.mnemonic}</div>}

@@ -19,7 +19,7 @@ export const SECTION_PROMPTS = {
   vocab: (text, o = {}) => `Excerpt from the book:\n"""${text}"""\n
 ${o.targets?.length ? `THIS UNIT'S OFFICIAL TARGET WORDS (taken from the book's table of contents — they are the book's ready-made vocabulary list): ${o.targets.join(', ')}.
 Return exactly one entry for EACH of these ${o.targets.length} words, using the book's own headword entry for it in the excerpt (pronunciation in brackets, definition sentence, example sentence after the arrow). The excerpt is OCR text, so fix obvious OCR damage in the entry (e.g. "C r u e l" = cruel). Set "from_book": true. Skip STEP 1 below.\n` : ''}STEP 1 — look for a READY-MADE vocabulary list in the excerpt: a "Word list", "Vocabulary", "Key words", "Glossary", "Word bank" section or a series of headwords each followed by a definition, translation or example.
-IF THE BOOK HAS SUCH A LIST: extract ALL its entries (up to 30) EXACTLY as the book gives them. Do not invent, replace or skip words, and ignore any "already known" list. Keep the book's spelling and part of speech; copy the book's own definition into "definition" and the book's own example sentence into "example" word for word. If the book gives a translation in any language, copy it word for word into "book_tr"; "uz" is the Uzbek translation (use the book's translation itself when it is Uzbek, otherwise translate the book's meaning). Set "mnemonic" to "" and "family" to [] to save space. Set top-level "from_book": true.
+Check the WHOLE excerpt, including its very end: books often put the word list or glossary after the text.\nIF THE BOOK HAS SUCH A LIST: extract ALL its entries (up to 30) EXACTLY as the book gives them. Do not invent, replace or skip words, and ignore any "already known" list. Keep the book's spelling and part of speech; copy the book's own definition into "definition" and the book's own example sentence into "example" word for word. If the book gives a translation in any language, copy it word for word into "book_tr"; "uz" is the Uzbek translation (use the book's translation itself when it is Uzbek, otherwise translate the book's meaning). Set "mnemonic" to "" and "family" to [] to save space. Set top-level "from_book": true.
 IF THERE IS NO READY-MADE LIST: set "from_book": false and pick the 8 most useful words/phrases from this excerpt for the learner's level (not too easy, not too rare). Keep every field SHORT.${o.known?.length ? `
 In that case the learner ALREADY KNOWS or has saved these words, so do NOT choose them (pick other new words instead): ${o.known.join(', ')}.` : ''}
 Return JSON: {"from_book":false,"words":[{"word":"","pos":"noun/verb/...","ipa":"/.../","uz":"Uzbek translation","book_tr":"translation exactly as printed in the book, or empty","definition":"simple English definition (the book's own when from_book)","example":"sentence taken or adapted from excerpt","example_uz":"Uzbek translation of example","mnemonic":"one short memorable Uzbek keyword-method association (sound-alike Uzbek word + vivid image)","family":["max 3 related forms or collocations"]}]}`,
@@ -56,6 +56,26 @@ Create a writing lesson.
 Return JSON: {"task":"clear writing task in English related to the excerpt","task_uz":"same task in Uzbek","requirements":["word count / use these words / use this grammar"],"useful_phrases":["..."],"model_answer":"model text at learner's level","checklist":["self-check item in Uzbek"]}`,
 };
 
+/** Tekshiruv uchun: kichik harf, bo'shliq va tinish belgilarisiz (OCR «c r u e l» deb o'qigan bo'lishi mumkin). */
+const squash = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+/**
+ * Kitobdagi tayyor lug'at (from_book) uchun AI javobini matn bilan solishtiradi:
+ * - kitobda umuman yo'q so'zlar (AI to'qigan) olib tashlanadi;
+ * - book_tr haqiqatan kitob matnida bo'lmasa, tozalanadi — «kitobdagi tarjima» faqat haqiqatan kitobdagisi bo'ladi.
+ */
+function verifyBookWords(data, source) {
+  if (!data?.from_book || !Array.isArray(data.words)) return data;
+  const hay = squash(source);
+  const present = data.words.filter((w) => w?.word && hay.includes(squash(w.word)));
+  const words = present.length >= Math.min(3, data.words.length) ? present : data.words;
+  data.words = words.map((w) => {
+    const tr = squash(w.book_tr);
+    return tr.length >= 2 && hay.includes(tr) ? w : { ...w, book_tr: '' };
+  });
+  return data;
+}
+
 export async function generateSection(section, excerpt, level, opts = {}) {
   const text = excerpt.slice(0, 7000);
   if (section === 'teacher') {
@@ -68,7 +88,9 @@ export async function generateSection(section, excerpt, level, opts = {}) {
   }
   if (section === 'vocab') {
     // kitobdagi tayyor lug'at ro'yxati matnning oxirida bo'lishi mumkin — vocab uchun ko'proq matn beramiz
-    return callJSON(baseSystem(level), SECTION_PROMPTS.vocab(excerpt.slice(0, 14000), opts), 7000);
+    const src = excerpt.slice(0, 14000);
+    const data = await callJSON(baseSystem(level), SECTION_PROMPTS.vocab(src, opts), 7000);
+    return verifyBookWords(data, src);
   }
   return callJSON(baseSystem(level), SECTION_PROMPTS[section](text, opts), 5000);
 }
