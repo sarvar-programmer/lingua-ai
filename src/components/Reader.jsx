@@ -22,12 +22,31 @@ export default function Reader({ books, setBooks, settings, cards, addCards, act
   useEffect(() => {
     let alive = true;
     setPdfBuf(undefined);
-    if (book) idbGet('pdf:' + book.id).then((b) => alive && setPdfBuf(b || null)).catch(() => alive && setPdfBuf(null));
+    if (book) {
+      idbGet('pdf:' + book.id)
+        .then(async (b) => {
+          const buf = b && typeof b.arrayBuffer === 'function' ? await b.arrayBuffer() : b;
+          if (alive) setPdfBuf(buf || null);
+        })
+        .catch(() => alive && setPdfBuf(null));
+    }
     return () => { alive = false; };
   }, [book?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const normParts = useMemo(() => (book ? book.parts.map((p) => p.text.replace(/\s+/g, ' ')) : []), [book]);
+  const hasPages = !!book?.parts.some((p) => p.pageFrom);
+  const pdfPageNo = pos.pdfPage || 1;
+  useEffect(() => {
+    if (!hasPages) return;
+    let idx = 0;
+    book.parts.forEach((p, i) => { if (p.pageFrom && p.pageFrom <= pdfPageNo) idx = i; });
+    setPdfPart(idx);
+  }, [pdfPageNo, hasPages, book?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const savePartPages = (found) => {
+    setBooks?.((prev) => prev.map((x) => (x.id !== book.id ? x : { ...x, parts: x.parts.map((p, i) => (found[i] && !p.pageFrom ? { ...p, pageFrom: found[i] } : p)) })));
+  };
   const onPageText = (raw) => {
+    if (hasPages) return;
     const t = raw.replace(/\s+/g, ' ').trim();
     if (t.length < 30) return;
     const votes = new Map();
@@ -42,9 +61,14 @@ export default function Reader({ books, setBooks, settings, cards, addCards, act
   };
   const attachPdf = async (f) => {
     if (!f) return;
-    await idbSet('pdf:' + book.id, await f.arrayBuffer());
-    setBooks?.((prev) => prev.map((x) => (x.id === book.id ? { ...x, hasPdf: true } : x)));
-    setPdfBuf(await idbGet('pdf:' + book.id));
+    try {
+      await idbSet('pdf:' + book.id, f);
+    } catch {
+      await idbSet('pdf:' + book.id, await f.arrayBuffer());
+    }
+    setBooks?.((prev) => prev.map((x) => (x.id === book.id ? { ...x, hasPdf: true, pdfError: false } : x)));
+    const v = await idbGet('pdf:' + book.id);
+    setPdfBuf(v && typeof v.arrayBuffer === 'function' ? await v.arrayBuffer() : v);
   };
 
   const partIdx = book ? Math.min(view === 'pdf' ? pdfPart : pos.part, book.parts.length - 1) : 0;
@@ -130,6 +154,9 @@ export default function Reader({ books, setBooks, settings, cards, addCards, act
             <button className={view === 'text' ? 'on' : ''} onClick={() => set({ view: 'text' })}>Aa Matn rejimi</button>
           </div>
         )}
+        {pdfBuf === null && book.pdfError && (
+          <div className="alert err" style={{ margin: 0 }}>PDF qurilma xotirasiga saqlanmadi (joy yetmagan bo'lishi mumkin). Quyidagi tugma bilan qayta biriktirib ko'ring.</div>
+        )}
         {pdfBuf === null && (
           <>
             <input ref={fileRef} type="file" accept=".pdf" hidden onChange={(e) => attachPdf(e.target.files[0])} />
@@ -142,7 +169,22 @@ export default function Reader({ books, setBooks, settings, cards, addCards, act
       {view === 'pdf' ? (
         <div>
           <div className="row spread" style={{ marginBottom: 10 }}>
-            <span className="tag teal">📍 {part.title}</span>
+            <div className="row">
+              <span className="tag teal">📍 {part.title}</span>
+              {hasPages && (
+                <select
+                  className="unit-select"
+                  value={partIdx}
+                  onChange={(e) => {
+                    const i = Number(e.target.value);
+                    const pf = book.parts[i].pageFrom;
+                    if (pf) { setPop(null); setPdfPart(i); setPos({ ...pos, bookId: book.id, pdfPage: pf }); }
+                  }}
+                >
+                  {book.parts.map((p, i) => <option key={p.id} value={i} disabled={!p.pageFrom}>{p.title}{p.pageFrom ? ` · ${p.pageFrom}-bet` : ''}</option>)}
+                </select>
+              )}
+            </div>
             <button className="btn sm primary" onClick={() => openLesson(book.id, partIdx)}>🎓 Shu qismdan dars</button>
           </div>
           <PdfView
@@ -150,6 +192,8 @@ export default function Reader({ books, setBooks, settings, cards, addCards, act
             page={pos.pdfPage || 1}
             setPage={(n) => { setPop(null); setPos({ ...pos, bookId: book.id, pdfPage: n }); }}
             onPageText={onPageText}
+            parts={book.parts}
+            onPartPages={savePartPages}
             onWord={lookup}
           />
         </div>

@@ -17,10 +17,15 @@ export default function Library({ books, setBooks, done, cache, setCache, setDon
     try {
       const added = [];
       for (const f of files) {
-        const text = await readBookFile(f, setStatus, signal.current);
-        const bk = makeBook(f, text);
+        const meta = {};
+        const text = await readBookFile(f, setStatus, signal.current, meta);
+        const bk = makeBook(f, text, meta);
         if (/\.pdf$/i.test(f.name)) {
-          try { await idbSet('pdf:' + bk.id, await f.arrayBuffer()); bk.hasPdf = true; } catch { /* joy yetmasa, matn rejimi qoladi */ }
+          // Katta PDF xotirada ushlanmasligi uchun avval faylning o'zi (Blob), bo'lmasa ArrayBuffer saqlanadi
+          try { navigator.storage?.persist?.(); } catch { /* ignore */ }
+          try { await idbSet('pdf:' + bk.id, f); bk.hasPdf = true; } catch {
+            try { await idbSet('pdf:' + bk.id, await f.arrayBuffer()); bk.hasPdf = true; } catch { bk.pdfError = true; }
+          }
         }
         added.push(bk);
       }

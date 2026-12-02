@@ -66,7 +66,7 @@ export default function Lesson(props) {
     });
     try {
       const known = section === 'vocab' ? cards.map((c) => c.word).slice(0, 250) : [];
-      const res = await generateSection(section, text, settings.level, { known });
+      const res = await generateSection(section, text, settings.level, { known, targets: part.targets });
       setCache((prev) => ({ ...prev, [k]: res }));
     } catch (e) {
       setErrors((x) => ({ ...x, [k]: e.message }));
@@ -109,7 +109,7 @@ export default function Lesson(props) {
       setNotice({ type: 'info', text: "Dars so'zlari tayyorlanmoqda…" });
       try {
         const known = [...cards.map((c) => c.word), ...items.map((c) => c.word)].slice(0, 250);
-        v = await generateSection('vocab', part.text, settings.level, { known });
+        v = await generateSection('vocab', part.text, settings.level, { known, targets: part.targets });
         setCache((prev) => ({ ...prev, [key('vocab')]: v }));
       } catch (e) {
         /* ustoz so'zlari bilan davom etamiz */

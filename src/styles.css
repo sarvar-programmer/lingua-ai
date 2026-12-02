@@ -459,3 +459,5 @@ pre, .passage { white-space: pre-wrap; overflow-wrap: anywhere; }
 .textLayer, .textLayer * { min-width: auto; }
 /* pdf.js 4.x satr uslubini inline beradi; 5+/6 esa CSS o'zgaruvchilar bilan — ikkalasi uchun */
 .textLayer :is(span, br) { font-size: calc(var(--total-scale-factor, 1) * var(--font-height, 0px)); transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)); line-height: 1; }
+
+.unit-select { width: auto; max-width: 60vw; padding: 6px 10px; }

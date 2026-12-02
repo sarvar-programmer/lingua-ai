@@ -48,10 +48,23 @@ async function ocrPdf(pdf, onProgress, signal) {
   } finally {
     await scheduler.terminate();
   }
-  return pages.join('\n\n');
+  return pages;
 }
 
-async function readPdf(file, onProgress, signal) {
+/** Sahifalar matnini birlashtiradi va har sahifa matni qayerdan boshlanishini (pageStarts) eslab qoladi. */
+function joinPages(pages) {
+  const starts = [];
+  let off = 0;
+  const norm = (t) => String(t || '').replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+  const parts = pages.map(norm).map((p, i) => {
+    starts.push(off);
+    off += p.length + (i < pages.length - 1 ? 2 : 0);
+    return p;
+  });
+  return { text: parts.join('\n\n'), pageStarts: starts };
+}
+
+async function readPdf(file, onProgress, signal, meta) {
   const pdfjs = await import('pdfjs-dist');
   // Worker fayli public/ papkasidan yuklanadi (npm install avtomatik nusxalaydi)
   pdfjs.GlobalWorkerOptions.workerSrc = `${import.meta.env.BASE_URL}pdf.worker.min.mjs`;
@@ -65,16 +78,27 @@ async function readPdf(file, onProgress, signal) {
     const content = await page.getTextContent();
     pages.push(content.items.map((it) => it.str).join(' '));
   }
-  const text = pages.join('\n\n');
+  const joined = joinPages(pages);
+  const text = joined.text;
   // Matn yetarli bo'lsa — shu; aks holda skaner qilingan PDF deb OCR ishlatamiz
-  if (text.replace(/\s/g, '').length >= 40 * pdf.numPages || text.replace(/\s/g, '').length > 3000) return text;
-  return ocrPdf(pdf, onProgress, signal);
+  if (text.replace(/\s/g, '').length >= 40 * pdf.numPages || text.replace(/\s/g, '').length > 3000) {
+    if (meta) meta.pageStarts = joined.pageStarts;
+    return text;
+  }
+  const j2 = joinPages(await ocrPdf(pdf, onProgress, signal));
+  if (meta) meta.pageStarts = j2.pageStarts;
+  return j2.text;
 }
 
-export async function readBookFile(file, onProgress, signal) {
+/** meta berilsa, PDF sahifalarining matndagi boshlanish o'rinlari (meta.pageStarts) yoziladi. */
+export async function readBookFile(file, onProgress, signal, meta) {
   const ext = file.name.split('.').pop().toLowerCase();
   let text;
-  if (ext === 'pdf') text = await readPdf(file, onProgress, signal);
+  if (ext === 'pdf') {
+    text = await readPdf(file, onProgress, signal, meta);
+    if (text.length < 200) throw new Error("Fayldan matn o'qib bo'lmadi. Fayl bo'sh yoki ingliz tilida emas bo'lishi mumkin.");
+    return text; // sahifa o'rinlari buzilmasligi uchun qo'shimcha tozalanmaydi
+  }
   else if (['txt', 'md', 'text'].includes(ext)) text = await file.text();
   else throw new Error("Faqat .txt, .md va .pdf fayllar qo'llab-quvvatlanadi");
   text = text.replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
@@ -115,11 +139,11 @@ export function splitByHeadings(text) {
     const end = i + 1 < best.length ? best[i + 1].start : text.length;
     if (i === 0) {
       const pre = text.slice(0, mk.start).trim();
-      if (wc(pre) >= 200) parts.push({ title: 'Kirish', text: pre }); // kitob boshidagi muqaddima
+      if (wc(pre) >= 200) parts.push({ title: 'Kirish', text: pre, start: 0 }); // kitob boshidagi muqaddima
     }
     const body = text.slice(mk.start, end).trim();
     if (!body) return;
-    parts.push({ title: mk.label, text: body });
+    parts.push({ title: mk.label, text: body, start: mk.start });
   });
   return parts.length >= 2 ? parts : null;
 }
@@ -165,7 +189,7 @@ export function splitByCodes(text) {
   marks.forEach((mk, i) => {
     const end = i + 1 < marks.length ? marks[i + 1].start : text.length;
     const body = text.slice(mk.start, end).trim();
-    if (body) parts.push({ title: mk.label, text: body });
+    if (body) parts.push({ title: mk.label, text: body, start: mk.start });
   });
   return parts.length >= 3 ? parts : null;
 }
@@ -177,14 +201,78 @@ export function looksLikeHomework(title) {
   return /work\s*-?\s*book|homework|home\s*work|exercise|practice\s*book|uy\s*vazifa|vazifa/i.test(title || '');
 }
 
-/** Matnni darslarga bo'ladi: avval kitobning o'z bo'limlari (Unit/Chapter…), bo'lmasa ~wordsPerPart so'zdan. */
-export function splitIntoParts(text, wordsPerPart = 450) {
-  const byHead = splitByHeadings(text) || splitByCodes(text);
-  if (byHead) return byHead.map((p, i) => ({ id: i, title: p.title, text: p.text, words: wc(p.text) }));
+const escRe = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Mundarijada «unit raqami + maqsadli so'zlar ro'yxati» berilgan kitoblar (masalan, 4000 Essential English Words):
+ * unit sarlavhasi matnda yozilmagan bo'lsa ham, har bir unit o'z birinchi so'zining lug'at maqolasidan boshlanadi.
+ */
+export function splitByToc(text) {
+  const re = /(?:^|\s)(\d{1,3})\s+((?:[A-Za-z'’-]+,\s+){9,}[A-Za-z'’-]+)(?:\s+(\d{1,3}))?(?=\s|$)/g;
+  const units = [];
+  let m;
+  while ((m = re.exec(text))) {
+    const n = Number(m[1]);
+    if (n !== units.length + 1) continue;
+    units.push({ n, words: m[2].split(/,\s+/).map((w) => w.trim().toLowerCase()).filter(Boolean), end: m.index + m[0].length });
+  }
+  if (units.length < 5) return null;
+  const tocEnd = units[units.length - 1].end;
+  const found = [];
+  let from = tocEnd;
+  for (const u of units) {
+    let best = -1;
+    for (const w of u.words.slice(0, 4)) {
+      const r = new RegExp(`(^|[^A-Za-z])(?:[A-Za-z]\\s+)?${escRe(w)}\\s*[\\[({]`, 'i');
+      const mm = r.exec(text.slice(from));
+      if (mm) {
+        const pos = from + mm.index + mm[1].length;
+        if (best < 0 || pos < best) best = pos;
+      }
+    }
+    if (best >= 0) {
+      found.push({ ...u, start: best });
+      from = best + 1;
+    }
+  }
+  if (found.length < Math.max(3, Math.ceil(units.length * 0.6))) return null;
+  const app = /\s(?:Appendix|Appendices)\b/.exec(text.slice(found[found.length - 1].start));
+  const textEnd = app ? found[found.length - 1].start + app.index : text.length;
+  return found.map((u, i) => {
+    const end = i + 1 < found.length ? found[i + 1].start : textEnd;
+    return { title: `Unit ${u.n}`, text: text.slice(u.start, end).trim(), start: u.start, targets: u.words };
+  });
+}
+
+/** Qism boshlangan joy (matndagi o'rni) qaysi PDF sahifaga to'g'ri kelishini topadi (1 dan boshlab). */
+function pageOf(start, pageStarts) {
+  if (!pageStarts?.length || start == null) return undefined;
+  let lo = 0;
+  let hi = pageStarts.length - 1;
+  let ans = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (pageStarts[mid] <= start) { ans = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  return ans + 1;
+}
+
+/** Matnni darslarga bo'ladi: avval kitobning o'z bo'limlari (Unit/Chapter, 1A/1B…, mundarija bo'yicha unitlar), bo'lmasa ~wordsPerPart so'zdan. */
+export function splitIntoParts(text, wordsPerPart = 450, meta = null) {
+  const byHead = splitByHeadings(text) || splitByCodes(text) || splitByToc(text);
+  if (byHead) {
+    return byHead.map((p, i) => ({
+      id: i,
+      title: p.title,
+      text: p.text,
+      words: wc(p.text),
+      ...(p.targets ? { targets: p.targets } : {}),
+      ...(pageOf(p.start, meta?.pageStarts) ? { pageFrom: pageOf(p.start, meta.pageStarts) } : {}),
+    }));
+  }
   return splitBySize(text, wordsPerPart);
 }
 
-/** Matnni ~wordsPerPart so'zli darslarga bo'ladi (abzatslarni buzmasdan). */
 function splitBySize(text, wordsPerPart = 450) {
   const paragraphs = text
     .split(/\n\s*\n|\n/)
@@ -224,14 +312,14 @@ function splitBySize(text, wordsPerPart = 450) {
   }));
 }
 
-export function makeBook(file, text) {
+export function makeBook(file, text, meta = null) {
   const title = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
   return {
     id: `${Date.now()}`,
     title,
     addedAt: Date.now(),
     wordCount: text.split(/\s+/).length,
-    parts: splitIntoParts(text),
+    parts: splitIntoParts(text, 450, meta),
     kind: looksLikeHomework(title) ? 'homework' : 'main',
   };
 }

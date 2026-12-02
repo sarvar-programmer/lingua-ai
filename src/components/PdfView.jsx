@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 /** PDF'ni asl holida (sahifa-sahifa, rasm kabi) ko'rsatadi. So'zni bossangiz onWord chaqiriladi. */
-export default function PdfView({ buffer, page, setPage, onWord, onPageText }) {
+export default function PdfView({ buffer, page, setPage, onWord, onPageText, parts, onPartPages }) {
   const [doc, setDoc] = useState(null);
   const [err, setErr] = useState('');
   const [zoom, setZoom] = useState(1);
@@ -32,6 +32,31 @@ export default function PdfView({ buffer, page, setPage, onWord, onPageText }) {
       loaded?.destroy?.();
     };
   }, [buffer]);
+
+  // Darslar (Unit) qaysi sahifadan boshlanishini bilmasak, PDF matnidan qidirib topamiz (bir marta)
+  useEffect(() => {
+    if (!doc || !parts?.length || !onPartPages || parts.every((p) => p.pageFrom)) return undefined;
+    let dead = false;
+    (async () => {
+      const norm = (t) => String(t).replace(/\s+/g, ' ').trim();
+      const samples = parts.map((p) => norm(p.text).slice(0, 40));
+      const short = samples.map((x) => x.slice(0, 16));
+      const found = new Array(parts.length).fill(undefined);
+      let j = 0;
+      for (let n = 1; n <= doc.numPages && j < parts.length && !dead; n++) {
+        const pg = await doc.getPage(n);
+        const tc = await pg.getTextContent();
+        const txt = norm(tc.items.map((i) => i.str).join(' '));
+        while (j < parts.length && (txt.includes(samples[j]) || (short[j].length >= 12 && txt.includes(short[j])))) {
+          found[j] = n;
+          j++;
+        }
+        pg.cleanup();
+      }
+      if (!dead && found.some(Boolean)) onPartPages(found);
+    })().catch(() => {});
+    return () => { dead = true; };
+  }, [doc]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const el = wrap.current;
