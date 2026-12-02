@@ -1,7 +1,39 @@
 import { useEffect, useRef, useState } from 'react';
 
+/**
+ * OCR so'zlarini (nisbiy koordinatalar) rasm ustiga ko'rinmas, belgilanadigan va bosiladigan matn qatlami sifatida chizadi.
+ * Rasm o'zgarmaydi. Qaytaradi: sahifaning oddiy matni.
+ */
+function drawOcrLayer(box, words, W, H) {
+  box.innerHTML = '';
+  const spans = [];
+  const frag = document.createDocumentFragment();
+  for (const [t, x0, y0, x1, y1] of words) {
+    const sp = document.createElement('span');
+    sp.className = 'ocrw';
+    sp.textContent = t;
+    const h = Math.max(4, (y1 - y0) * H);
+    sp.style.left = `${x0 * W}px`;
+    sp.style.top = `${y0 * H}px`;
+    sp.style.fontSize = `${h}px`;
+    sp.style.lineHeight = `${h}px`;
+    sp.dataset.w = String((x1 - x0) * W);
+    spans.push(sp);
+    frag.appendChild(sp);
+    frag.appendChild(document.createTextNode(' '));
+  }
+  box.appendChild(frag);
+  // so'z kengligini OCR qutisiga moslaymiz (avval hammasini o'lchaymiz, keyin yozamiz)
+  const natural = spans.map((sp) => sp.scrollWidth || 1);
+  spans.forEach((sp, i) => {
+    const k = Number(sp.dataset.w) / natural[i];
+    if (isFinite(k) && k > 0) sp.style.transform = `scaleX(${k})`;
+  });
+  return words.map((w) => w[0]).join(' ');
+}
+
 /** PDF'ni asl holida (sahifa-sahifa, rasm kabi) ko'rsatadi. So'zni bossangiz onWord chaqiriladi. */
-export default function PdfView({ buffer, page, setPage, onWord, onPageText, parts, onPartPages }) {
+export default function PdfView({ buffer, page, setPage, onWord, onPageText, parts, onPartPages, ocr, onNoText }) {
   const [doc, setDoc] = useState(null);
   const [err, setErr] = useState('');
   const [zoom, setZoom] = useState(1);
@@ -101,10 +133,18 @@ export default function PdfView({ buffer, page, setPage, onWord, onPageText, par
         }
         box.style.width = c.style.width; // pdf.js 5+ o'lchamni o'zi (murakkab CSS bilan) yozib qo'yadi — aniq piksellarga qaytaramiz
         box.style.height = c.style.height;
-        if (onPageText) {
-          const tc = await pg.getTextContent();
-          if (!dead) onPageText(tc.items.map((i) => i.str).join(' '), n);
+        const tc = await pg.getTextContent();
+        let pageText = tc.items.map((i) => i.str).join(' ');
+        if (!pageText.replace(/\s/g, '')) {
+          // Skaner qilingan sahifa: matn yo'q. OCR so'zlarini rasm ustiga ko'rinmas matn sifatida qo'yamiz.
+          const words = ocr?.[n - 1];
+          if (words) {
+            if (words.length) pageText = drawOcrLayer(box, words, parseFloat(c.style.width), parseFloat(c.style.height));
+          } else if (!dead) {
+            onNoText?.(n);
+          }
         }
+        if (onPageText && !dead) onPageText(pageText, n);
         setBusy(false);
       } catch (e) {
         if (!dead && e?.name !== 'RenderingCancelledException') setErr('Sahifani chizib bo\'lmadi: ' + (e.message || e));
@@ -114,7 +154,7 @@ export default function PdfView({ buffer, page, setPage, onWord, onPageText, par
       dead = true;
       task?.cancel?.();
     };
-  }, [doc, page, zoom, width]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [doc, page, zoom, width, ocr]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const tap = (e) => {
     if (window.getSelection?.().toString()) return; // matn belgilanayotgan bo'lsa, bosish hisoblanmaydi

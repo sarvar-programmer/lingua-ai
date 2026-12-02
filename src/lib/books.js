@@ -1,9 +1,33 @@
 /* Kitob faylini o'qish (.txt, .md, .pdf) va darslarga (qismlarga) bo'lish */
 
-/** Skaner qilingan PDF: barcha sahifalar parallel OCR qilinadi. signal.cancelled = true bo'lsa, o'qilgani qaytariladi. */
-async function ocrPdf(pdf, onProgress, signal) {
+/** OCR tili. Bir nechta til: 'eng+rus' (sekinroq, ko'proq ma'lumot yuklanadi). */
+export const OCR_LANG = 'eng';
+
+const r4 = (n) => Math.round(n * 10000) / 10000;
+
+/** Tesseract natijasidan so'zlar ro'yxati: [matn, x0, y0, x1, y1] — sahifa o'lchamiga nisbatan (0..1). */
+function wordsOf(data, w, h) {
+  const src = data.words || (data.lines || []).flatMap((l) => l.words || []);
+  const out = [];
+  for (const wd of src) {
+    const t = (wd.text || '').trim();
+    const b = wd.bbox;
+    if (!t || !b) continue;
+    out.push([t, r4(b.x0 / w), r4(b.y0 / h), r4(b.x1 / w), r4(b.y1 / h)]);
+  }
+  return out;
+}
+
+/**
+ * Skaner qilingan PDF: sahifalar parallel OCR qilinadi. signal.cancelled = true bo'lsa, o'qilgani qaytariladi.
+ * only (Set) berilsa — faqat shu sahifalar (1 dan). Qaytaradi: { pages: matnlar, layers: har sahifa uchun so'z joylari }.
+ */
+async function ocrPdf(pdf, onProgress, signal, only) {
   const { createWorker, createScheduler } = await import('tesseract.js');
   const total = pdf.numPages;
+  const list = [];
+  for (let i = 1; i <= total; i++) if (!only || only.has(i)) list.push(i);
+  const layers = new Array(total).fill(null);
   const nWorkers = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
   const scheduler = createScheduler();
   const pages = new Array(total).fill('');
@@ -13,9 +37,9 @@ async function ocrPdf(pdf, onProgress, signal) {
 
   try {
     onProgress?.('OCR tayyorlanmoqda (til ma\'lumotlari yuklanmoqda)…');
-    for (let w = 0; w < nWorkers; w++) scheduler.addWorker(await createWorker('eng'));
+    for (let w = 0; w < nWorkers; w++) scheduler.addWorker(await createWorker(OCR_LANG));
 
-    for (let i = 1; i <= total; i++) {
+    for (const i of list) {
       if (signal?.cancelled) break;
       // xotira to'lib ketmasligi uchun bir vaqtda cheklangan sahifa ishlanadi
       while (pending.size >= nWorkers * 2) await Promise.race(pending);
@@ -28,10 +52,13 @@ async function ocrPdf(pdf, onProgress, signal) {
       await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
       page.cleanup();
 
+      const cw = canvas.width;
+      const ch = canvas.height;
       const job = scheduler
         .addJob('recognize', canvas)
         .then((r) => {
           pages[i - 1] = r.data.text;
+          layers[i - 1] = wordsOf(r.data, cw, ch);
         })
         .catch(() => {})
         .finally(() => {
@@ -39,8 +66,8 @@ async function ocrPdf(pdf, onProgress, signal) {
           canvas.width = canvas.height = 0;
           finished++;
           const perPage = (Date.now() - started) / finished / 1000;
-          const left = Math.round((perPage * (total - finished)) / 60);
-          onProgress?.(`Rasmdan matn o'qilmoqda (OCR): ${finished}/${total} sahifa · taxminan ${left} daqiqa qoldi`);
+          const left = Math.round((perPage * (list.length - finished)) / 60);
+          onProgress?.(`Rasmdan matn o'qilmoqda (OCR): ${finished}/${list.length} sahifa · taxminan ${left} daqiqa qoldi`);
         });
       pending.add(job);
     }
@@ -48,7 +75,31 @@ async function ocrPdf(pdf, onProgress, signal) {
   } finally {
     await scheduler.terminate();
   }
-  return pages;
+  return { pages, layers };
+}
+
+/**
+ * Allaqachon yuklangan PDF'ning matni yo'q (skaner) sahifalarini OCR qiladi.
+ * existing — oldingi qatlamlar (ular qayta ishlanmaydi). Yangi qatlamlar massivini qaytaradi.
+ */
+export async function ocrPdfBuffer(buffer, onProgress, signal, existing) {
+  const pdfjs = await import('pdfjs-dist');
+  pdfjs.GlobalWorkerOptions.workerSrc = `${import.meta.env.BASE_URL}pdf.worker.min.mjs`;
+  const pdf = await pdfjs.getDocument({ data: new Uint8Array(buffer.slice(0)) }).promise;
+  const need = new Set();
+  for (let i = 1; i <= pdf.numPages; i++) {
+    if (existing?.[i - 1]) continue;
+    const page = await pdf.getPage(i);
+    const tc = await page.getTextContent();
+    page.cleanup();
+    if (tc.items.map((it) => it.str).join('').replace(/\s/g, '').length < 20) need.add(i);
+  }
+  const layers = existing ? existing.slice() : new Array(pdf.numPages).fill(null);
+  if (need.size) {
+    const o = await ocrPdf(pdf, onProgress, signal, need);
+    o.layers.forEach((l, i) => { if (l) layers[i] = l; });
+  }
+  return layers;
 }
 
 /** Sahifalar matnini birlashtiradi va har sahifa matni qayerdan boshlanishini (pageStarts) eslab qoladi. */
@@ -85,8 +136,12 @@ async function readPdf(file, onProgress, signal, meta) {
     if (meta) meta.pageStarts = joined.pageStarts;
     return text;
   }
-  const j2 = joinPages(await ocrPdf(pdf, onProgress, signal));
-  if (meta) meta.pageStarts = j2.pageStarts;
+  const o = await ocrPdf(pdf, onProgress, signal);
+  const j2 = joinPages(o.pages);
+  if (meta) {
+    meta.pageStarts = j2.pageStarts;
+    meta.ocrLayers = o.layers; // so'zlarning sahifadagi joyi — «asl holida» ko'rinishda matn belgilash uchun
+  }
   return j2.text;
 }
 

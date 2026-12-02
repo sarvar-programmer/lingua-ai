@@ -461,3 +461,6 @@ pre, .passage { white-space: pre-wrap; overflow-wrap: anywhere; }
 .textLayer :is(span, br) { font-size: calc(var(--total-scale-factor, 1) * var(--font-height, 0px)); transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)); line-height: 1; }
 
 .unit-select { width: auto; max-width: 60vw; padding: 6px 10px; }
+
+/* Skaner PDF: OCR matn qatlami (rasm ustida ko'rinmas, lekin belgilanadi va bosiladi) */
+.textLayer .ocrw { color: transparent; cursor: pointer; white-space: pre; transform-origin: 0 0; }

@@ -26,6 +26,10 @@ export default function Library({ books, setBooks, done, cache, setCache, setDon
           try { await idbSet('pdf:' + bk.id, f); bk.hasPdf = true; } catch {
             try { await idbSet('pdf:' + bk.id, await f.arrayBuffer()); bk.hasPdf = true; } catch { bk.pdfError = true; }
           }
+          // Skaner PDF: OCR so'zlarining joylari (rasm ustida belgilanadigan matn qatlami uchun)
+          if (meta.ocrLayers) {
+            try { await idbSet('ocr:' + bk.id, meta.ocrLayers); bk.hasOcr = true; } catch { /* ignore */ }
+          }
         }
         added.push(bk);
       }
@@ -42,6 +46,7 @@ export default function Library({ books, setBooks, done, cache, setCache, setDon
     if (!confirm(`«${b.title}» kitobini o'chirasizmi? Uning darslari ham o'chadi.`)) return;
     setBooks((prev) => prev.filter((x) => x.id !== b.id));
     idbSet('pdf:' + b.id, null).catch(() => {});
+    idbSet('ocr:' + b.id, null).catch(() => {});
     setCache((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => !k.startsWith(b.id + ':'))));
     setDone((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => !k.startsWith(b.id + ':'))));
   };
