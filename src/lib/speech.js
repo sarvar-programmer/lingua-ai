@@ -33,38 +33,14 @@ export function stopSpeaking() {
 export const speechSupported = () => 'speechSynthesis' in window;
 export const recognitionSupported = () => !!(window.SpeechRecognition || window.webkitSpeechRecognition);
 
-const REC_ERRORS = {
-  'not-allowed': "Mikrofonga ruxsat berilmagan. Brauzer manzil satridagi 🔒 belgisi orqali ruxsat bering (sayt https:// yoki localhost bo'lishi kerak).",
-  'service-not-allowed': "Mikrofonga ruxsat berilmagan. Brauzer manzil satridagi 🔒 belgisi orqali ruxsat bering.",
-  'no-speech': 'Ovoz eshitilmadi. Mikrofonni bosib, aniqroq gapiring.',
-  'audio-capture': 'Mikrofon topilmadi. Mikrofon ulanganini tekshiring.',
-  network: "Nutqni tanish uchun internet kerak (Chrome ovozni Google serveriga yuboradi).",
-  'language-not-supported': "Bu til brauzeringizda qo'llanmaydi. Boshqa tilni tanlang (EN).",
-};
-
-/**
- * Mikrofon orqali nutqni matnga aylantiradi.
- * lang — nutq tili ('en-US', 'uz-UZ', 'ru-RU'); onDone(matn) — gapirish tugagach (to'xtatilganda yoki jimlikdan keyin) chaqiriladi.
- */
-export function useRecognition({ lang = 'en-US', onDone } = {}) {
+/** Mikrofon orqali ingliz tilidagi nutqni matnga aylantiradi. */
+export function useRecognition() {
   const [listening, setListening] = useState(false);
   const [transcript, setTranscript] = useState('');
   const [error, setError] = useState('');
   const recRef = useRef(null);
-  const textRef = useRef('');
-  const aliveRef = useRef(true);
-  const doneRef = useRef(onDone);
-  const langRef = useRef(lang);
-  doneRef.current = onDone;
-  langRef.current = lang;
 
-  useEffect(() => {
-    aliveRef.current = true;
-    return () => {
-      aliveRef.current = false;
-      recRef.current?.abort();
-    };
-  }, []);
+  useEffect(() => () => recRef.current?.abort(), []);
 
   const start = useCallback(() => {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -72,57 +48,33 @@ export function useRecognition({ lang = 'en-US', onDone } = {}) {
       setError("Brauzeringiz nutqni tanishni qo'llamaydi. Chrome yoki Edge'dan foydalaning.");
       return;
     }
-    stopSpeaking(); // ustozning ovozi mikrofonga tushib qolmasin
     setError('');
     setTranscript('');
-    textRef.current = '';
     const rec = new SR();
-    rec.lang = langRef.current;
+    rec.lang = 'en-US';
     rec.interimResults = true;
-    // telefonlarda continuous rejimi matnni takrorlab yuboradi — u yerda jimlikdan keyin o'zi to'xtaydi
-    rec.continuous = !/Android|iPhone|iPad/i.test(navigator.userAgent);
-    let failed = false;
+    rec.continuous = true;
     rec.onresult = (e) => {
       let t = '';
       for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript + ' ';
-      textRef.current = t.trim();
       setTranscript(t.trim());
     };
     rec.onerror = (e) => {
-      if (e.error === 'aborted') return;
-      if (e.error !== 'no-speech') failed = true;
-      setError(REC_ERRORS[e.error] || `Xato: ${e.error}`);
-    };
-    rec.onend = () => {
-      if (recRef.current === rec) recRef.current = null;
-      const t = textRef.current;
-      textRef.current = '';
-      if (!aliveRef.current) return;
+      setError(e.error === 'not-allowed' ? "Mikrofonga ruxsat berilmagan." : `Xato: ${e.error}`);
       setListening(false);
-      if (t && !failed) doneRef.current?.(t);
     };
+    rec.onend = () => setListening(false);
     recRef.current = rec;
-    try {
-      rec.start();
-      setListening(true);
-    } catch (e) {
-      setError(`Xato: ${e.message || e}`);
-    }
+    rec.start();
+    setListening(true);
   }, []);
 
-  /** Gapirishni tugatadi: oxirgi so'zlar ham olinadi, so'ng onDone chaqiriladi. */
   const stop = useCallback(() => {
     recRef.current?.stop();
-  }, []);
-
-  /** Bekor qiladi: onDone chaqirilmaydi. */
-  const abort = useCallback(() => {
-    textRef.current = '';
-    recRef.current?.abort();
     setListening(false);
   }, []);
 
-  return { listening, transcript, error, start, stop, abort, setTranscript };
+  return { listening, transcript, error, start, stop, setTranscript };
 }
 
 /** Talaffuz o'xshashligi: aytilgan va kutilgan so'zlarni taqqoslaydi (0-100). */

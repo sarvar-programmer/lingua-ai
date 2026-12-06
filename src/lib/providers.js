@@ -165,6 +165,12 @@ export function cleanBase(u = '') {
   return x;
 }
 
+/** Xabar mazmuni: matn yoki [{type:'text',text},{type:'image',mime,data(base64)}] bo'laklari. Har provayder formatiga o'giriladi. */
+const isParts = (c) => Array.isArray(c);
+const toAnthropic = (c) => (isParts(c) ? c.map((x) => (x.type === 'image' ? { type: 'image', source: { type: 'base64', media_type: x.mime, data: x.data } } : { type: 'text', text: x.text })) : c);
+const toGemini = (c) => (isParts(c) ? c.map((x) => (x.type === 'image' ? { inlineData: { mimeType: x.mime, data: x.data } } : { text: x.text })) : [{ text: c }]);
+const toOpenAI = (c) => (isParts(c) ? c.map((x) => (x.type === 'image' ? { type: 'image_url', image_url: { url: `data:${x.mime};base64,${x.data}` } } : { type: 'text', text: x.text })) : c);
+
 /** Bitta aniq provayder orqali so'rov yuboradi. */
 export async function callOne(p, { system, messages, max_tokens = 4000, timeoutMs = 45000 }) {
   const { type, apiKey, model } = p;
@@ -174,7 +180,7 @@ export async function callOne(p, { system, messages, max_tokens = 4000, timeoutM
     const data = await send(
       ANTHROPIC_URL,
       { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-      { model, max_tokens, system, messages }
+      { model, max_tokens, system, messages: messages.map((m) => ({ ...m, content: toAnthropic(m.content) })) }
     );
     const text = data.content?.map((b) => b.text || '').join('');
     if (!text) throw new AIError("Bo'sh javob", 'temp', 30e3);
@@ -189,7 +195,7 @@ export async function callOne(p, { system, messages, max_tokens = 4000, timeoutM
     if (g3) generationConfig.thinkingConfig = { thinkingLevel: 'low' };
     const body = () => ({
       systemInstruction: { parts: [{ text: system }] },
-      contents: messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
+      contents: messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: toGemini(m.content) })),
       generationConfig: { ...generationConfig },
     });
     let data;
@@ -216,7 +222,7 @@ export async function callOne(p, { system, messages, max_tokens = 4000, timeoutM
     {
       model,
       [type === 'openai' ? 'max_completion_tokens' : 'max_tokens']: max_tokens,
-      messages: [{ role: 'system', content: system }, ...messages],
+      messages: [{ role: 'system', content: system }, ...messages.map((m) => ({ ...m, content: toOpenAI(m.content) }))],
     }
   );
   const text = data.choices?.[0]?.message?.content;
@@ -362,12 +368,12 @@ function parseJSON(text) {
 }
 
 /** JSON qaytaradigan so'rov. Format buzilsa, bir marta qayta uriniladi (navbat rejimida boshqa provayder bilan). */
-export async function callJSON(system, user, max_tokens = 4500) {
+export async function callJSON(system, user, max_tokens = 4500, images = null) {
   let lastErr;
   for (let i = 0; i < 2; i++) {
     const text = await callClaude({
       system: system + '\nReturn ONLY one valid JSON object. No markdown fences, no commentary.',
-      messages: [{ role: 'user', content: user }],
+      messages: [{ role: 'user', content: images?.length ? [{ type: 'text', text: user }, ...images.map((im) => ({ type: 'image', mime: im.mime, data: im.data }))] : user }],
       max_tokens,
     });
     try {

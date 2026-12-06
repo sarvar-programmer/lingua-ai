@@ -26,10 +26,6 @@ export default function Library({ books, setBooks, done, cache, setCache, setDon
           try { await idbSet('pdf:' + bk.id, f); bk.hasPdf = true; } catch {
             try { await idbSet('pdf:' + bk.id, await f.arrayBuffer()); bk.hasPdf = true; } catch { bk.pdfError = true; }
           }
-          // Skaner PDF: OCR so'zlarining joylari (rasm ustida belgilanadigan matn qatlami uchun)
-          if (meta.ocrLayers) {
-            try { await idbSet('ocr:' + bk.id, meta.ocrLayers); bk.hasOcr = true; } catch { /* ignore */ }
-          }
         }
         added.push(bk);
       }
@@ -120,6 +116,9 @@ export default function Library({ books, setBooks, done, cache, setCache, setDon
                 <div className="row book-tools">
                   <button className="btn sm ghost" onClick={() => setBooks((prev) => prev.map((x) => (x.id === b.id ? { ...x, kind: bookKind(b) === 'homework' ? 'main' : 'homework' } : x)))}>
                     {bookKind(b) === 'homework' ? 'Asosiy kitob qilish' : '🏠 Uy vazifasi kitobi deb belgilash'}
+                  </button>
+                  {' · '}<button className={`btn sm ${b.ownTr ? 'primary' : 'ghost'}`} onClick={() => setBooks((prev) => prev.map((x) => (x.id === b.id ? { ...x, ownTr: !x.ownTr } : x)))}>
+                    {b.ownTr ? "✓ Kitobdagi tarjimalar ishlatiladi" : "📖 Bu kitobda tarjima bosilgan"}
                   </button>
                   {b.parts.every((p) => /-dars$/.test(p.title)) && (
                     <button className="btn sm ghost" onClick={() => resplit(b)}>🔄 Unit/Chapter bo'yicha bo'lish</button>

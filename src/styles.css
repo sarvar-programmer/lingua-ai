@@ -376,7 +376,8 @@ label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; c
 
 /* ---------- Responsiv tuzatishlar ---------- */
 *, *::before, *::after { min-width: 0; }
-html, body { overflow-x: hidden; }
+html { overflow-x: hidden; }
+body { overflow-x: clip; }
 img, svg, video, canvas { max-width: 100%; }
 .book-card { flex-wrap: wrap; align-items: flex-start; }
 .book-main { flex: 1 1 220px; min-width: 0; }
@@ -447,20 +448,22 @@ pre, .passage { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 900px) { .part-list { max-width: 100%; padding: 8px; } }
 
 /* ---------- PDF (asl holida o'qish) ---------- */
-.pdf-bar { margin-bottom: 10px; position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 6px 0; }
+.pdf-bar { margin-bottom: 10px; position: sticky; top: 0; z-index: 20; background: var(--bg); padding: 8px 0; }
 .pdf-page-input { width: 64px !important; padding: 6px 8px; text-align: center; }
-.pdf-wrap { position: relative; overflow: auto; background: var(--surface-2); border-radius: 14px; padding: 8px; max-height: 78vh; -webkit-overflow-scrolling: touch; }
-.pdf-page { position: relative; margin: 0 auto; width: max-content; background: #fff; box-shadow: var(--shadow-sm); line-height: 0; }
-.pdf-page canvas { display: block; }
-.pdf-loading { position: absolute; z-index: 3; top: 12px; left: 50%; transform: translateX(-50%); background: var(--surface); padding: 6px 14px; border-radius: 99px; box-shadow: var(--shadow-sm); font-size: 13px; }
+.pdf-wrap { position: relative; display: flex; flex-direction: column; align-items: center; gap: 12px; background: var(--surface-2); border-radius: 14px; padding: 10px; }
+.pdf-wrap.zoomed { align-items: flex-start; overflow-x: auto; }
+.pdf-page-wrap { position: relative; flex: none; background: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18); line-height: 0; scroll-margin-top: 70px; }
+.pdf-page-wrap canvas { display: block; }
+.pdf-page-num { position: absolute; right: 8px; bottom: 6px; font: 600 11px/1 var(--font, sans-serif); color: #8a8f98; pointer-events: none; }
+.pdf-loading { padding: 20px; font-size: 14px; }
+.pdf-ocr-badge { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4; background: var(--surface); padding: 5px 12px; border-radius: 99px; box-shadow: var(--shadow-sm); font: 13px/1.2 var(--font, sans-serif); display: flex; gap: 6px; align-items: center; }
 .textLayer { position: absolute; left: 0; top: 0; overflow: clip; line-height: 1; text-size-adjust: none; transform-origin: 0 0; z-index: 2; }
 .textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: pointer; transform-origin: 0% 0%; }
-.textLayer ::selection { background: rgba(79, 70, 229, 0.3); }
+.textLayer ::selection, .ocrLayer ::selection { background: rgba(79, 70, 229, 0.3); }
 .textLayer, .textLayer * { min-width: auto; }
+.ocrLayer { position: absolute; left: 0; top: 0; z-index: 3; }
+.ocrLayer span { position: absolute; color: transparent; white-space: pre; cursor: pointer; overflow: hidden; min-width: auto; }
 /* pdf.js 4.x satr uslubini inline beradi; 5+/6 esa CSS o'zgaruvchilar bilan — ikkalasi uchun */
 .textLayer :is(span, br) { font-size: calc(var(--total-scale-factor, 1) * var(--font-height, 0px)); transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)); line-height: 1; }
 
 .unit-select { width: auto; max-width: 60vw; padding: 6px 10px; }
-
-/* Skaner PDF: OCR matn qatlami (rasm ustida ko'rinmas, lekin belgilanadi va bosiladi) */
-.textLayer .ocrw { color: transparent; cursor: pointer; white-space: pre; transform-origin: 0 0; }

@@ -3,8 +3,6 @@ import { explainText } from '../lib/ai.js';
 import { makeLesson } from '../lib/lessons.js';
 import { newCard, idbGet, idbSet } from '../lib/storage.js';
 import PdfView from './PdfView.jsx';
-import { ocrPdfBuffer } from '../lib/books.js';
-import { exportSearchablePdf } from '../lib/exportPdf.js';
 import { speak, stopSpeaking } from '../lib/speech.js';
 import { useLocalStorage } from '../lib/storage.js';
 
@@ -19,21 +17,12 @@ export default function Reader({ books, setBooks, settings, cards, addCards, act
   const [pdfBuf, setPdfBuf] = useState(undefined); // undefined = tekshirilmoqda, null = yo'q
   const [pdfPart, setPdfPart] = useState(0);
   const fileRef = useRef(null);
-  const [ocr, setOcr] = useState(null); // skaner sahifalar uchun OCR so'z qatlamlari
-  const [needsOcr, setNeedsOcr] = useState(false);
-  const [ocrBusy, setOcrBusy] = useState('');
-  const [ocrErr, setOcrErr] = useState('');
-  const ocrSignal = useRef({ cancelled: false });
   const view = pdfBuf && pos.view !== 'text' ? 'pdf' : 'text';
 
   useEffect(() => {
     let alive = true;
     setPdfBuf(undefined);
-    setOcr(null);
-    setNeedsOcr(false);
-    setOcrErr('');
     if (book) {
-      idbGet('ocr:' + book.id).then((v) => { if (alive) setOcr(Array.isArray(v) ? v : null); }).catch(() => {});
       idbGet('pdf:' + book.id)
         .then(async (b) => {
           const buf = b && typeof b.arrayBuffer === 'function' ? await b.arrayBuffer() : b;
@@ -80,39 +69,6 @@ export default function Reader({ books, setBooks, settings, cards, addCards, act
     setBooks?.((prev) => prev.map((x) => (x.id === book.id ? { ...x, hasPdf: true, pdfError: false } : x)));
     const v = await idbGet('pdf:' + book.id);
     setPdfBuf(v && typeof v.arrayBuffer === 'function' ? await v.arrayBuffer() : v);
-  };
-
-  const runOcr = async () => {
-    setOcrErr('');
-    setNeedsOcr(false);
-    ocrSignal.current = { cancelled: false };
-    setOcrBusy('OCR boshlanmoqda…');
-    try {
-      const layers = await ocrPdfBuffer(pdfBuf, setOcrBusy, ocrSignal.current, ocr);
-      await idbSet('ocr:' + book.id, layers);
-      setOcr(layers);
-      setBooks?.((prev) => prev.map((x) => (x.id === book.id ? { ...x, hasOcr: true } : x)));
-    } catch (e) {
-      setOcrErr('OCR bajarilmadi: ' + (e.message || e));
-    } finally {
-      setOcrBusy('');
-    }
-  };
-
-  /** Asl PDF (+ OCR bo'lsa, ko'rinmas matn qatlami bilan) yuklab olinadi. */
-  const downloadPdf = async () => {
-    setOcrErr('');
-    try {
-      const bytes = await exportSearchablePdf(pdfBuf, ocr);
-      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${book.title}${ocr?.some((l) => l && l.length) ? ' (qidiriladigan)' : ''}.pdf`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
-    } catch (e) {
-      setOcrErr("PDF tayyorlab bo'lmadi: " + (e.message || e));
-    }
   };
 
   const partIdx = book ? Math.min(view === 'pdf' ? pdfPart : pos.part, book.parts.length - 1) : 0;
@@ -179,7 +135,7 @@ export default function Reader({ books, setBooks, settings, cards, addCards, act
           </div>
           <div className="row">
             {books.length > 1 && (
-              <select style={{ width: 200 }} value={book.id} onChange={(e) => setPos({ bookId: e.target.value, part: 0, size: pos.size })}>
+              <select style={{ width: 200 }} value={book.id} onChange={(e) => setPos({ bookId: e.target.value, part: 0, size: pos.size, pdfPage: 1 })}>
                 {books.map((b) => <option key={b.id} value={b.id}>{b.title}</option>)}
               </select>
             )}
@@ -198,19 +154,6 @@ export default function Reader({ books, setBooks, settings, cards, addCards, act
             <button className={view === 'text' ? 'on' : ''} onClick={() => set({ view: 'text' })}>Aa Matn rejimi</button>
           </div>
         )}
-        {pdfBuf && needsOcr && !ocrBusy && (
-          <button className="btn sm primary" onClick={runOcr}>🔎 Skaner sahifalarni matnga aylantirish (OCR)</button>
-        )}
-        {ocrBusy && (
-          <>
-            <span className="spinner" /> <span className="muted small">{ocrBusy}</span>
-            <button className="btn sm" onClick={() => { ocrSignal.current.cancelled = true; }}>⏹ To'xtatish (tayyor qismi saqlanadi)</button>
-          </>
-        )}
-        {pdfBuf && !ocrBusy && (
-          <button className="btn sm" onClick={downloadPdf}>⬇ PDF yuklab olish{ocr?.some((l) => l && l.length) ? ' (qidiriladigan)' : ''}</button>
-        )}
-        {ocrErr && <div className="alert err" style={{ margin: 0 }}>{ocrErr}</div>}
         {pdfBuf === null && book.pdfError && (
           <div className="alert err" style={{ margin: 0 }}>PDF qurilma xotirasiga saqlanmadi (joy yetmagan bo'lishi mumkin). Quyidagi tugma bilan qayta biriktirib ko'ring.</div>
         )}
@@ -248,9 +191,7 @@ export default function Reader({ books, setBooks, settings, cards, addCards, act
             buffer={pdfBuf}
             page={pos.pdfPage || 1}
             setPage={(n) => { setPop(null); setPos({ ...pos, bookId: book.id, pdfPage: n }); }}
-            onPageText={onPageText}
-            ocr={ocr}
-            onNoText={() => setNeedsOcr(true)}
+            cacheKey={'ocr:' + book.id}
             parts={book.parts}
             onPartPages={savePartPages}
             onWord={lookup}

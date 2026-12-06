@@ -30,8 +30,7 @@ export default function Tutor({ settings, book, active, books, cards, addCards, 
   const mode = pref.mode;
   const [shownText, setShownText] = useState({});
   const [useDict, setUseDict] = useState(true);
-  const [recPref, setRecPref] = useLocalStorage('lingua-rec', { lang: 'en-US', auto: true }); // mikrofon tili, avto-yuborish
-  const rec = useRecognition({ lang: recPref.lang, onDone: (t) => { if (recPref.auto) send(t); } });
+  const rec = useRecognition();
   const endRef = useRef(null);
 
   useEffect(() => {
@@ -69,9 +68,8 @@ COMMAND RULES (very important):
   const dictInfo = buildDictContext(cards || [], books || [], vocabSel);
 
   const send = async (text) => {
-    const content = (text ?? (rec.listening ? rec.transcript : input)).trim();
+    const content = (text ?? input).trim();
     if (!content || busy) return;
-    if (rec.listening) rec.abort();
     const next = [...msgs, { role: 'user', content }];
     setMsgs(next);
     setInput('');
@@ -115,19 +113,6 @@ COMMAND RULES (very important):
             <input type="checkbox" style={{ width: 'auto' }} checked={useBook} onChange={(e) => setUseBook(e.target.checked)} /> Joriy dars mavzusida
           </label>
         )}
-        {recognitionSupported() && (
-          <>
-            <div className="seg" role="group" aria-label="Mikrofon tili">
-              {[['en-US', '🎤 EN'], ['uz-UZ', '🎤 UZ'], ['ru-RU', '🎤 RU']].map(([id, label]) => (
-                <button key={id} className={recPref.lang === id ? 'on' : ''} disabled={rec.listening} onClick={() => setRecPref({ ...recPref, lang: id })}>{label}</button>
-              ))}
-            </div>
-            <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: 0, color: 'var(--text)' }}>
-              <input type="checkbox" style={{ width: 'auto' }} checked={recPref.auto} onChange={(e) => setRecPref({ ...recPref, auto: e.target.checked })} />
-              Gapirib bo'lgach o'zi yuborsin
-            </label>
-          </>
-        )}
         {msgs.length > 0 && <button className="btn sm ghost" onClick={() => setMsgs([])}>🗑 Tozalash</button>}
       </div>
 
@@ -166,7 +151,7 @@ COMMAND RULES (very important):
           {busy && <div className="msg assistant"><span className="spinner" /></div>}
           <div ref={endRef} />
         </div>
-        {(error || rec.error) && <div className="alert err">{error || rec.error}</div>}
+        {error && <div className="alert err">{error}</div>}
         <div className="chat-input">
           {recognitionSupported() && (
             <button className={`mic ${rec.listening ? 'on' : ''}`} style={{ width: 48, height: 48, fontSize: 20, flex: 'none' }} onClick={rec.listening ? rec.stop : rec.start}>
@@ -177,10 +162,10 @@ COMMAND RULES (very important):
             value={rec.listening ? rec.transcript : input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
-            placeholder={rec.listening ? 'Tinglayapman… gapiring' : 'Xabar yozing yoki 🎤 bosib gapiring…'}
+            placeholder="Xabar yozing…"
             rows={1}
           />
-          <button className="btn primary" onClick={() => send()} disabled={busy || !(rec.listening ? rec.transcript : input).trim()}>Yuborish</button>
+          <button className="btn primary" onClick={() => send()} disabled={busy || !input.trim()}>Yuborish</button>
         </div>
       </div>
     </div>
